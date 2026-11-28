@@ -12,6 +12,14 @@ This repository provides assets for simulation experiments with Rocket FPV, a ro
 
 Both simulation models use the rotor positions and axes from the CAD assembly. The camera tilts behind the nose window. With the body level, it looks straight down at 0° and straight ahead at 90°.
 
+## Unity flight recording
+
+<p align="center">
+  <a href="RF-02/Unity/Media/stage-2-flight.mp4?raw=true"><img src="RF-02/Unity/Media/stage-2-preview.gif" alt="Unity third-person recording of forward pitch, crosswind drift, and the right rotor stopping on ground contact" width="80%"></a>
+</p>
+
+The aircraft pitches forward to 60° and reaches 30.32 m/s horizontally while climbing. In a separate hover test, a 10 m/s crosswind carries it 3.84 m sideways in 1.5 s. Slow motion shows the right rotor stopping on ground contact and spinning again after reset. [Download the full 24-second recording with telemetry (MP4)](RF-02/Unity/Media/stage-2-flight.mp4?raw=true).
+
 ## Open the project
 
 | Platform | Getting started |
