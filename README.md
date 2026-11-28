@@ -1,12 +1,12 @@
-# Rocket FPV
+<h1 align="center">Rocket FPV</h1>
 
-**English** · [简体中文](README.zh-CN.md)
+<p align="center"><strong>English</strong> · <a href="README.zh-CN.md">简体中文</a></p>
 
-Rocket FPV is a rocket-shaped 5-inch FPV quadcopter. This repository contains the SolidWorks assembly and drawings, a Gazebo model, and Unity assets.
+This repository provides assets for simulation experiments with Rocket FPV, a rocket-shaped 5-inch quadcopter. It includes the SolidWorks assembly and drawings, a Gazebo model, and Unity assets.
 
 > **For simulation only.** The thrust and drag parameters have not been calibrated on a physical test rig. We do not recommend using these drawings or parameters to build or fly an aircraft.
 
-![SolidWorks views of the complete quadcopter and its internal layout](RF-02/CAD/assembly-views.jpg)
+![SolidWorks perspective view of the assembled quadcopter resting on its side](RF-02/CAD/rocket-fpv.jpg)
 
 Both simulation models use the rotor positions and axes from the CAD assembly. The camera tilts behind the nose window. With the body level, it looks straight down at 0° and straight ahead at 90°.
 
@@ -21,6 +21,3 @@ Both simulation models use the rotor positions and axes from the CAD assembly. T
 ## Design files
 
 - [Assembly and component selection](RF-02/装配与选型.md)
-- [Internal layout](RF-02/内部装配.png)
-- [Nose window detail](RF-02/机头装配近照.png)
-- [Camera views at the tilt limits](RF-02/相机俯仰行程.png)

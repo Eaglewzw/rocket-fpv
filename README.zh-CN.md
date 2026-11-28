@@ -1,12 +1,12 @@
-# 火箭穿越机
+<h1 align="center">火箭穿越机</h1>
 
-[English](README.md) · **简体中文**
+<p align="center"><a href="README.md">English</a> · <strong>简体中文</strong></p>
 
-这是一架火箭外形的 5 英寸 FPV 四旋翼。仓库包含 SolidWorks 装配与工程图、Gazebo 仿真模型和 Unity 资产。
+本仓库提供火箭穿越机的仿真实验资产，包括 SolidWorks 装配与工程图、Gazebo 模型和 Unity 资产。机体是一架火箭外形的 5 英寸 FPV 四旋翼。
 
 > **仅供仿真实验，不建议上实机。** 推力和阻力参数尚未经实物台架标定，不推荐依据这些图纸或参数制造、装机或试飞。
 
-![SolidWorks 中的整机装配与内部布局](RF-02/CAD/assembly-views.jpg)
+![火箭穿越机整机侧放时的 SolidWorks 三维视图](RF-02/CAD/rocket-fpv.jpg)
 
 两套仿真均沿用 CAD 装配的桨位和桨轴。机头镜窗内的相机可调俯仰。机身水平时，0° 垂直对地，90° 朝向正前方。
 
@@ -21,6 +21,3 @@
 ## 设计资料
 
 - [装配与选型](RF-02/装配与选型.md)
-- [内部装配](RF-02/内部装配.png)
-- [机头镜窗细节](RF-02/机头装配近照.png)
-- [镜头俯仰端点画面](RF-02/相机俯仰行程.png)
