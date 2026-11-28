@@ -18,16 +18,12 @@
   <a href="RF-02/Unity/Media/stage-2-flight.mp4?raw=true"><img src="RF-02/Unity/Media/stage-2-preview.gif" alt="Unity 第三人称实录，依次展示机身前倾、侧风漂移、右桨触地停转及复位" width="80%"></a>
 </p>
 
-前倾 60° 爬升时，水平速度达到 30.32 m/s。单独的悬停测试中，10 m/s 侧风在 1.5 秒内将机体向右推移了 3.84 m。最后一段慢放可以看到右桨触地停转，复位后重新转动。[下载带实测读数的完整录像（MP4，24 秒）](RF-02/Unity/Media/stage-2-flight.mp4?raw=true)。
+前倾 60° 爬升时，水平速度达到 30.32 m/s。单独的悬停测试中，10 m/s 侧风在 1.5 秒内将机体向右推移了 3.84 m。最后一段慢放可以看到右桨触地停转，复位后重新转动。
 
 ## 打开工程
 
 | 环境 | 使用方法 |
 |---|---|
 | SolidWorks 2025 | 打开[总装配](RF-02/CAD/RF-02.SLDASM)或[工程图](RF-02/CAD/RF-02-GA.SLDDRW)。把 `Parts` 文件夹与总装配放在同一目录。 |
-| Gazebo Harmonic | Windows 下安装 Pixi 后运行[预览启动器](RF-02/Gazebo/Open-Gazebo.cmd)。Linux 启动命令和相机控制见[仿真指南](RF-02/仿真使用.md)。 |
+| Gazebo Harmonic | Windows 下安装 Pixi 后运行[预览启动器](RF-02/Gazebo/Open-Gazebo.cmd)。 |
 | Unity 2022.3 | 在使用内置渲染管线的 3D 项目中导入[资源包](RF-02/Unity/RF-02.unitypackage)，然后打开 `Assets/RF02/Bench.unity`。 |
-
-## 设计资料
-
-- [装配与选型](RF-02/装配与选型.md)
