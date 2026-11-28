@@ -63,6 +63,19 @@ MonoBehaviour:
   m_EditorClassIdentifier:
   layoutData: {fileID: 4900000, guid: 7ec15233664f50f5887c2c5bd29c6835, type: 3}
   geometryData: {fileID: 4900000, guid: ecaa47cc8d4a5b22a0d40e16b35490ef, type: 3}
+  aero:
+    enableAerodynamics: 1
+    localCP: {x: 0, y: 0.174, z: 0}
+    airDensity: 1.225
+    axialArea: 0.00636
+    axialCd: 0.35
+    sideArea: 0.0252
+    sideCd: 1.05
+    normalLift: 0.12
+    angularDamping: 0.0012
+    inflowLoss: 2.45
+    gameLinearDamping: 0.25
+    inflowShielding: 0.90
   rotorHubs: []
   fpv: {fileID: 0}
   speedCommand: [0, 0, 0, 0]
