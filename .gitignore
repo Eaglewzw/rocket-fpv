@@ -1,4 +1,5 @@
 /.cad_work/
+/AGENTS.md
 /.gazebo-win/
 /RF-02_装配与仿真.zip
 /rocket_fpv.jpg
@@ -9,3 +10,15 @@ __pycache__/
 ~$*
 Thumbs.db
 .DS_Store
+/Unity/Library/
+/Unity/Temp/
+/Unity/Logs/
+/Unity/UserSettings/
+/Unity/obj/
+/Unity/*.csproj
+/Unity/*.sln
+/Unity/Assets/RF02/Baked/
+/Gazebo/build/
+/Gazebo/plugins/**/build/
+/Gazebo/px4/results/
+/Gazebo/keyboard.config

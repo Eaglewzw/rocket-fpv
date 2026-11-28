@@ -1,0 +1,19 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>fpv_keyboard_control</name>
+  <version>0.1.0</version>
+  <description>Unity-style keyboard flight control for the Rocket FPV Gazebo and PX4 SITL demo.</description>
+  <maintainer email="33340097+Eaglewzw@users.noreply.github.com">Eaglewzw</maintainer>
+  <license>Unspecified</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <depend>rclcpp</depend>
+  <depend>px4_msgs</depend>
+  <depend>std_msgs</depend>
+  <depend>gz-gui8</depend>
+  <depend>qtdeclarative5-dev</depend>
+  <depend>gz-plugin2</depend>
+  <depend>gz-transport13</depend>
+  <exec_depend>ros_gz_bridge</exec_depend>
+  <test_depend>ament_cmake_gtest</test_depend>
+  <export><build_type>ament_cmake</build_type></export>
+</package>

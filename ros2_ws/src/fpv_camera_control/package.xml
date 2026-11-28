@@ -1,0 +1,16 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>fpv_camera_control</name>
+  <version>0.1.0</version>
+  <description>FPV camera images, calibration and pitch control for Gazebo Harmonic.</description>
+  <maintainer email="33340097+Eaglewzw@users.noreply.github.com">Eaglewzw</maintainer>
+  <license>Unspecified</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <depend>rclcpp</depend>
+  <depend>sensor_msgs</depend>
+  <depend>std_msgs</depend>
+  <depend>ros_gz_bridge</depend>
+  <depend>gz-msgs10</depend>
+  <depend>gz-transport13</depend>
+  <export><build_type>ament_cmake</build_type></export>
+</package>

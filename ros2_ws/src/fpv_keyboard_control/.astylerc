@@ -1,0 +1,10 @@
+style=allman
+indent=spaces=4
+indent-switches
+pad-header
+pad-oper
+pad-comma
+align-pointer=name
+add-braces
+break-one-line-headers
+suffix=none

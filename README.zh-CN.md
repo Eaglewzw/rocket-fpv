@@ -7,13 +7,13 @@
 > **仅供仿真实验，不建议上实机。** 推力和阻力参数尚未经实物台架标定，不推荐依据这些图纸或参数制造、装机或试飞。
 
 <p align="center">
-  <a href="RF-02/CAD/rocket-fpv.jpg"><img src="RF-02/CAD/rocket-fpv.jpg" alt="火箭穿越机 SolidWorks 总装的棚拍渲染：机身近水平置于展台，镜头透过机头保护窗朝向正前方" width="80%"></a>
+  <a href="CAD/rocket-fpv.jpg"><img src="CAD/rocket-fpv.jpg" alt="火箭穿越机 SolidWorks 总装的棚拍渲染：机身近水平置于展台，镜头透过机头保护窗朝向正前方" width="80%"></a>
 </p>
 
 ## Unity 飞行实录
 
 <p align="center">
-  <a href="RF-02/Unity/Media/stage-2-flight.mp4?raw=true"><img src="RF-02/Unity/Media/stage-2-preview.gif" alt="Unity 第三人称实录，依次展示机身前倾、侧风漂移、右桨触地停转及复位" width="80%"></a>
+  <a href="Unity/Media/stage-2-flight.mp4?raw=true"><img src="Unity/Media/stage-2-preview.gif" alt="Unity 第三人称实录，依次展示机身前倾、侧风漂移、右桨触地停转及复位" width="80%"></a>
 </p>
 
 前倾 60° 爬升时，水平速度达到 30.32 m/s。单独的悬停测试中，10 m/s 侧风在 1.5 秒内将机体向右推移了 3.84 m。最后一段慢放可以看到右桨触地停转，复位后重新转动。
