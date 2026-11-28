@@ -6,7 +6,9 @@ This repository provides assets for simulation experiments with Rocket FPV, a ro
 
 > **For simulation only.** The thrust and drag parameters have not been calibrated on a physical test rig. We do not recommend using these drawings or parameters to build or fly an aircraft.
 
-![Studio rendering of the SolidWorks assembly on a display stand, with the camera facing forward behind the nose window](RF-02/CAD/rocket-fpv.jpg)
+<p align="center">
+  <a href="RF-02/CAD/rocket-fpv.jpg"><img src="RF-02/CAD/rocket-fpv.jpg" alt="Studio rendering of the SolidWorks assembly on a display stand, with the camera facing forward behind the nose window" width="80%"></a>
+</p>
 
 Both simulation models use the rotor positions and axes from the CAD assembly. The camera tilts behind the nose window. With the body level, it looks straight down at 0° and straight ahead at 90°.
 
