@@ -10,8 +10,6 @@
   <a href="RF-02/CAD/rocket-fpv.jpg"><img src="RF-02/CAD/rocket-fpv.jpg" alt="火箭穿越机 SolidWorks 总装的棚拍渲染：机身近水平置于展台，镜头透过机头保护窗朝向正前方" width="80%"></a>
 </p>
 
-两套仿真均沿用 CAD 装配的桨位和桨轴。机头镜窗内的相机可调俯仰。机身水平时，0° 垂直对地，90° 朝向正前方。
-
 ## Unity 飞行实录
 
 <p align="center">
@@ -19,11 +17,3 @@
 </p>
 
 前倾 60° 爬升时，水平速度达到 30.32 m/s。单独的悬停测试中，10 m/s 侧风在 1.5 秒内将机体向右推移了 3.84 m。最后一段慢放可以看到右桨触地停转，复位后重新转动。
-
-## 打开工程
-
-| 环境 | 使用方法 |
-|---|---|
-| SolidWorks 2025 | 打开[总装配](RF-02/CAD/RF-02.SLDASM)或[工程图](RF-02/CAD/RF-02-GA.SLDDRW)。把 `Parts` 文件夹与总装配放在同一目录。 |
-| Gazebo Harmonic | Windows 下安装 Pixi 后运行[预览启动器](RF-02/Gazebo/Open-Gazebo.cmd)。 |
-| Unity 2022.3 | 在使用内置渲染管线的 3D 项目中导入[资源包](RF-02/Unity/RF-02.unitypackage)，然后打开 `Assets/RF02/Bench.unity`。 |
