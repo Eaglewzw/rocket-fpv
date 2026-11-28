@@ -1,0 +1,621 @@
+{
+  "groups": [
+    {
+      "name": "21_PropNut",
+      "rotor": -1,
+      "cameraMount": false,
+      "count": 4320,
+      "color": [
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "name": "17_MotorBolt",
+      "rotor": -1,
+      "cameraMount": false,
+      "count": 15360,
+      "color": [
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "name": "10_XING2207",
+      "rotor": -1,
+      "cameraMount": false,
+      "count": 8136,
+      "color": [
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "name": "16_StackBolt",
+      "rotor": -1,
+      "cameraMount": false,
+      "count": 3168,
+      "color": [
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "name": "18_StackSleeve5",
+      "rotor": -1,
+      "cameraMount": false,
+      "count": 4128,
+      "color": [
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "name": "09_Nut",
+      "rotor": -1,
+      "cameraMount": false,
+      "count": 4224,
+      "color": [
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "name": "26_WhiteWindowRim",
+      "rotor": -1,
+      "cameraMount": false,
+      "count": 4044,
+      "color": [
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "name": "19_StackSleeve6",
+      "rotor": -1,
+      "cameraMount": false,
+      "count": 4032,
+      "color": [
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "name": "05_LandingRing",
+      "rotor": -1,
+      "cameraMount": false,
+      "count": 2448,
+      "color": [
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "name": "25_ClearWindow",
+      "rotor": -1,
+      "cameraMount": false,
+      "count": 11070,
+      "color": [
+        1,
+        1,
+        1,
+        0.1
+      ]
+    },
+    {
+      "name": "03_BatteryCarrier",
+      "rotor": -1,
+      "cameraMount": false,
+      "count": 4152,
+      "color": [
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "name": "01_Crossplate",
+      "rotor": -1,
+      "cameraMount": false,
+      "count": 12912,
+      "color": [
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "name": "04_RemovableCowl",
+      "rotor": -1,
+      "cameraMount": false,
+      "count": 12078,
+      "color": [
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "name": "04_RemovableCowl_Interior",
+      "rotor": -1,
+      "cameraMount": false,
+      "count": 1380,
+      "color": [
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "name": "13_Battery6S",
+      "rotor": -1,
+      "cameraMount": false,
+      "count": 36,
+      "color": [
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "name": "02_ServiceBarrel",
+      "rotor": -1,
+      "cameraMount": false,
+      "count": 6312,
+      "color": [
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "name": "14_ESC",
+      "rotor": -1,
+      "cameraMount": false,
+      "count": 1236,
+      "color": [
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "name": "15_F405",
+      "rotor": -1,
+      "cameraMount": false,
+      "count": 1236,
+      "color": [
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "name": "22_CameraScrew",
+      "rotor": -1,
+      "cameraMount": false,
+      "count": 960,
+      "color": [
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "name": "23_CameraScrewL",
+      "rotor": -1,
+      "cameraMount": false,
+      "count": 960,
+      "color": [
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "name": "24_Strap12",
+      "rotor": -1,
+      "cameraMount": false,
+      "count": 384,
+      "color": [
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "name": "08_Insert",
+      "rotor": -1,
+      "cameraMount": false,
+      "count": 4224,
+      "color": [
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "name": "06_FootSpacer",
+      "rotor": -1,
+      "cameraMount": false,
+      "count": 3264,
+      "color": [
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "name": "07_TieRod",
+      "rotor": -1,
+      "cameraMount": false,
+      "count": 1152,
+      "color": [
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "name": "11_PropA",
+      "rotor": 0,
+      "cameraMount": false,
+      "count": 1008,
+      "color": [
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "name": "12_PropB",
+      "rotor": 1,
+      "cameraMount": false,
+      "count": 1008,
+      "color": [
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "name": "11_PropA",
+      "rotor": 2,
+      "cameraMount": false,
+      "count": 1008,
+      "color": [
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "name": "12_PropB",
+      "rotor": 3,
+      "cameraMount": false,
+      "count": 1008,
+      "color": [
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "name": "20_PhoenixSPV5",
+      "rotor": -1,
+      "cameraMount": true,
+      "count": 924,
+      "color": [
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "name": "20_PhoenixSPV5_Lens",
+      "rotor": -1,
+      "cameraMount": true,
+      "count": 204,
+      "color": [
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "name": "20_PhoenixSPV5_ClearProtector",
+      "rotor": -1,
+      "cameraMount": true,
+      "count": 510,
+      "color": [
+        1,
+        1,
+        1,
+        0.1
+      ]
+    }
+  ],
+  "rotors": [
+    {
+      "position": [
+        -0.131,
+        0.017,
+        0.0
+      ]
+    },
+    {
+      "position": [
+        -0.0,
+        0.017,
+        0.131
+      ]
+    },
+    {
+      "position": [
+        0.131,
+        0.017,
+        0.0
+      ]
+    },
+    {
+      "position": [
+        -0.0,
+        0.017,
+        -0.131
+      ]
+    }
+  ],
+  "collisions": [
+    {
+      "name": "barrel",
+      "center": [
+        -0.0,
+        0.139,
+        0.0
+      ],
+      "size": [
+        0.09,
+        0.194,
+        0.09
+      ],
+      "pitchDegrees": 0.0
+    },
+    {
+      "name": "shoulder",
+      "center": [
+        -0.0,
+        0.257,
+        0.0
+      ],
+      "size": [
+        0.078,
+        0.042,
+        0.078
+      ],
+      "pitchDegrees": 0.0
+    },
+    {
+      "name": "nose",
+      "center": [
+        -0.0,
+        0.299,
+        0.0
+      ],
+      "size": [
+        0.05,
+        0.045,
+        0.05
+      ],
+      "pitchDegrees": 0.0
+    },
+    {
+      "name": "tip",
+      "center": [
+        -0.0,
+        0.34,
+        0.0
+      ],
+      "size": [
+        0.021,
+        0.04,
+        0.021
+      ],
+      "pitchDegrees": 0.0
+    },
+    {
+      "name": "arm_x",
+      "center": [
+        -0.0,
+        0.042,
+        0.0
+      ],
+      "size": [
+        0.02,
+        0.004,
+        0.294
+      ],
+      "pitchDegrees": 0.0
+    },
+    {
+      "name": "arm_y",
+      "center": [
+        -0.0,
+        0.042,
+        0.0
+      ],
+      "size": [
+        0.294,
+        0.004,
+        0.02
+      ],
+      "pitchDegrees": 0.0
+    },
+    {
+      "name": "foot",
+      "center": [
+        -0.0,
+        0.0055,
+        0.0
+      ],
+      "size": [
+        0.083,
+        0.009,
+        0.083
+      ],
+      "pitchDegrees": 0.0
+    },
+    {
+      "name": "bell0",
+      "center": [
+        -0.131,
+        0.0302,
+        0.0
+      ],
+      "size": [
+        0.02849,
+        0.0196,
+        0.02849
+      ],
+      "pitchDegrees": 0.0
+    },
+    {
+      "name": "bell1",
+      "center": [
+        -0.0,
+        0.0302,
+        0.131
+      ],
+      "size": [
+        0.02849,
+        0.0196,
+        0.02849
+      ],
+      "pitchDegrees": 0.0
+    },
+    {
+      "name": "bell2",
+      "center": [
+        0.131,
+        0.0302,
+        0.0
+      ],
+      "size": [
+        0.02849,
+        0.0196,
+        0.02849
+      ],
+      "pitchDegrees": 0.0
+    },
+    {
+      "name": "bell3",
+      "center": [
+        -0.0,
+        0.0302,
+        -0.131
+      ],
+      "size": [
+        0.02849,
+        0.0196,
+        0.02849
+      ],
+      "pitchDegrees": 0.0
+    },
+    {
+      "name": "camera",
+      "center": [
+        0,
+        0,
+        0.0006
+      ],
+      "size": [
+        0.019,
+        0.019,
+        0.0192
+      ],
+      "cameraMount": true
+    }
+  ],
+  "cameraPosition": [
+    -0.0,
+    0.34685047965078075,
+    0.013355350851747737
+  ],
+  "cameraForward": [
+    -0.0,
+    0.5735764363510459,
+    0.8191520442889918
+  ],
+  "cameraPivot": [
+    -0.0,
+    0.3410000000000001,
+    0.00500000000000002
+  ],
+  "cameraOffset": [
+    0,
+    0,
+    0.0102
+  ],
+  "pitchMin": 0,
+  "pitchMax": 90,
+  "pitchDefault": 35,
+  "mass": 0.9332581621989186,
+  "com": [
+    -5.446204377094032e-09,
+    0.11392248089025633,
+    -0.0002984956508671153
+  ],
+  "principal": [
+    0.0044120146424654165,
+    0.008429118300852953,
+    0.00844577735084603
+  ],
+  "principalUp": [
+    0.00026697372058023035,
+    0.0033268762352173346,
+    0.9999944302942633
+  ],
+  "principalForward": [
+    -0.9999999643487781,
+    -4.3534181163539376e-06,
+    0.00026698968139952077
+  ],
+  "k": 2e-06
+}

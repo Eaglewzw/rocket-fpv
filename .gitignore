@@ -1,0 +1,11 @@
+/.cad_work/
+/.gazebo-win/
+/RF-02_装配与仿真.zip
+/rocket_fpv.jpg
+/发布素材/
+.pixi/
+__pycache__/
+*.py[cod]
+~$*
+Thumbs.db
+.DS_Store

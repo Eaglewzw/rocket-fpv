@@ -1,0 +1,23 @@
+* text=auto
+*.md text eol=lf
+*.py text eol=lf
+*.sh text eol=lf
+*.cmd text eol=crlf
+*.sdf text eol=lf
+*.toml text eol=lf
+*.config text eol=lf
+*.cs text eol=lf
+*.json text eol=lf
+*.prefab text eol=lf
+*.unity text eol=lf
+*.meta text eol=lf
+*.SLDPRT binary
+*.SLDASM binary
+*.SLDDRW binary
+*.stl binary
+*.bytes binary
+*.unitypackage binary
+*.jpg binary
+*.png binary
+*.mp4 binary
+*.zip binary
