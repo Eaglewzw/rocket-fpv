@@ -22,3 +22,4 @@ Thumbs.db
 /Gazebo/plugins/**/build/
 /Gazebo/px4/results/
 /Gazebo/keyboard.config
+/.zcode/

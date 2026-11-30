@@ -1,7 +1,10 @@
 #include "yolo_detector.h"
 
 #include <algorithm>
+#include <chrono>
 #include <iostream>
+
+#include <opencv2/dnn/dnn.hpp>
 
 YoloDetector::YoloDetector(const DetectorConfig &config)
     : config_(config)
@@ -17,10 +20,12 @@ YoloDetector::YoloDetector(const DetectorConfig &config)
         OrtCUDAProviderOptions cuda_opts;
         cuda_opts.device_id = 0;
         opts.AppendExecutionProvider_CUDA(cuda_opts);
+        cuda_enabled_ = true;
         std::cout << "YoloDetector: CUDA provider enabled" << std::endl;
     }
     catch (const Ort::Exception &)
     {
+        cuda_enabled_ = false;
         std::cerr << "YoloDetector: CUDA unavailable, using CPU" << std::endl;
     }
 
@@ -102,45 +107,46 @@ void YoloDetector::nms(std::vector<Detection> &dets, float nms_thresh)
     dets = std::move(result);
 }
 
-std::vector<Detection> YoloDetector::detect(const cv::Mat &img_raw)
+PreparedInput YoloDetector::prepare(const cv::Mat &img_raw)
 {
-    // Letterbox 预处理
-    float ratio;
-    int pad_x, pad_y;
-    cv::Mat input_img = letterbox(img_raw, ratio, pad_x, pad_y);
+    PreparedInput in;
+    // Letterbox 预处理（保持纵横比，坐标映射需要 ratio/pad）
+    cv::Mat input_img = letterbox(img_raw, in.ratio, in.pad_x, in.pad_y);
+    // BGR->RGB + 归一化 + HWC->CHW 融合为单算子（省去 cvtColor/convertTo/split 三次全图拷贝）
+    in.blob = cv::dnn::blobFromImage(input_img, 1.0f / 255.0f, cv::Size(),
+                                     cv::Scalar(), /*swapRB=*/true, /*crop=*/false, CV_32F);
+    return in;
+}
 
-    // BGR -> RGB, HWC -> CHW, 归一化到 [0, 1]
-    cv::Mat rgb;
-    cv::cvtColor(input_img, rgb, cv::COLOR_BGR2RGB);
-    rgb.convertTo(rgb, CV_32F, 1.0f / 255.0f);
-
-    std::vector<float> input_data(3 * config_.inputHeight * config_.inputWidth);
-    std::vector<cv::Mat> channels(3);
-    cv::split(rgb, channels);
-    for (int c = 0; c < 3; ++c)
-    {
-        memcpy(input_data.data() + c * config_.inputHeight * config_.inputWidth,
-               channels[c].data, config_.inputHeight * config_.inputWidth * sizeof(float));
-    }
-
+std::vector<Detection> YoloDetector::detect_prepared(PreparedInput input)
+{
     // 推理
     std::array<int64_t, 4> input_shape = {1, 3, config_.inputHeight, config_.inputWidth};
     auto memory_info = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
     Ort::Value input_tensor = Ort::Value::CreateTensor<float>(
-                                  memory_info, input_data.data(), input_data.size(),
+                                  memory_info, input.blob.ptr<float>(), input.blob.total(),
                                   input_shape.data(), input_shape.size());
 
     const char *input_names[] = {input_name_.c_str()};
     const char *output_names[] = {output_name_.c_str()};
 
+    const auto run_start = std::chrono::steady_clock::now();
     auto output_tensors = session_.Run(Ort::RunOptions{nullptr},
                                        input_names, &input_tensor, 1, output_names, 1);
+    const auto run_end = std::chrono::steady_clock::now();
+    last_inference_ms_ = std::chrono::duration<double, std::milli>(run_end - run_start).count();
 
     // 解析输出 [1, num_anchors, data_len]：cx, cy, w, h, obj_conf, cls_scores...
+    // 形状每帧一致，仅首帧查询并缓存
     auto &out_tensor = output_tensors[0];
-    auto out_shape = out_tensor.GetTensorTypeAndShapeInfo().GetShape();
-    int num_anchors = static_cast<int>(out_shape[1]);
-    int data_len = static_cast<int>(out_shape[2]);
+    if (num_anchors_ == 0 || data_len_ == 0)
+    {
+        auto out_shape = out_tensor.GetTensorTypeAndShapeInfo().GetShape();
+        num_anchors_ = static_cast<int>(out_shape[1]);
+        data_len_ = static_cast<int>(out_shape[2]);
+    }
+    const int num_anchors = num_anchors_;
+    const int data_len = data_len_;
     const float *out_data = out_tensor.GetTensorData<float>();
 
     std::vector<Detection> detections;
@@ -179,10 +185,10 @@ std::vector<Detection> YoloDetector::detect(const cv::Mat &img_raw)
         }
 
         // 从 letterbox 坐标映射回原图坐标
-        float cx = (row[0] - pad_x) / ratio;
-        float cy = (row[1] - pad_y) / ratio;
-        float w = row[2] / ratio;
-        float h = row[3] / ratio;
+        float cx = (row[0] - input.pad_x) / input.ratio;
+        float cy = (row[1] - input.pad_y) / input.ratio;
+        float w = row[2] / input.ratio;
+        float h = row[3] / input.ratio;
 
         Detection det;
         det.box = cv::Rect(int(cx - w / 2), int(cy - h / 2), int(w), int(h));
@@ -193,6 +199,11 @@ std::vector<Detection> YoloDetector::detect(const cv::Mat &img_raw)
 
     nms(detections, config_.iouThreshold);
     return detections;
+}
+
+std::vector<Detection> YoloDetector::detect(const cv::Mat &img_raw)
+{
+    return detect_prepared(prepare(img_raw));
 }
 
 void YoloDetector::draw(cv::Mat &img, const std::vector<Detection> &objects)

@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cmath>
 #include <iostream>
+#include <sstream>
 #include <utility>
 #include <vector>
 
@@ -79,13 +80,26 @@ VisionDetectNode::VisionDetectNode() : Node("vision_detect_node")
     }
 
     uav_detect_result_publisher_ = this->create_publisher<fpv_msgs::msg::RectMsg>("/fpv_camera/detect_result", 10);
+    // 人类可读的检测调试信息：status/box/score/yolo_inf_ms/proc_fps/ep
+    detect_debug_publisher_ = this->create_publisher<std_msgs::msg::String>("/fpv_camera/detect_debug", 10);
     uav_detect_result_thread_ = std::thread(&VisionDetectNode::uav_detect_result_loop, this);
+    processing_thread_ = std::thread(&VisionDetectNode::processing_loop, this);
 
     RCLCPP_INFO(this->get_logger(), "------------vision_detect_node------------");
 }
 
 VisionDetectNode::~VisionDetectNode()
 {
+    processing_running_ = false;
+    {
+        std::lock_guard<std::mutex> lock(latest_mutex_);
+        has_new_frame_ = false;
+    }
+    frame_cv_.notify_all();
+    if (processing_thread_.joinable())
+    {
+        processing_thread_.join();
+    }
     if (uav_detect_result_thread_.joinable())
     {
         result_thread_running_ = false;
@@ -150,20 +164,8 @@ void VisionDetectNode::uav_detect_result_loop()
 
 void VisionDetectNode::image_callback(const sensor_msgs::msg::Image::SharedPtr msg)
 {
-    // 隔帧处理：YOLO/LightTrack 的 GPU 突发会挤占仿真渲染，默认降到 15 Hz。
-    // 结果发布线程仍按 60 Hz 重复最近一次的检测状态，不影响制导端节拍。
-    if (process_every_nth_frame_ > 1)
-    {
-        frame_counter_ = (frame_counter_ + 1) % process_every_nth_frame_;
-        if (frame_counter_ != 1)
-        {
-            return;
-        }
-    }
-
-    // ===========================
-    // 1. 图像转换 (cv_bridge)
-    // ===========================
+    // 格式转换 + 纯 YOLO 模式下顺带完成预处理（CPU 重活），
+    // 与工作线程正在进行的 GPU 推理并行；积压旧帧自动丢弃。
     cv_bridge::CvImagePtr cv_ptr;
     try
     {
@@ -175,11 +177,60 @@ void VisionDetectNode::image_callback(const sensor_msgs::msg::Image::SharedPtr m
         return;
     }
 
-    // 深拷贝一份，避免后续多线程访问冲突
-    cv::Mat frame = cv_ptr->image.clone();
+    FrameSlot slot;
+    slot.frame = cv_ptr->image;
+    if (!enable_tracking_ && yolo_detector_)
+    {
+        // prepare() 不触碰 ORT 会话，线程安全
+        slot.prepared = yolo_detector_->prepare(slot.frame);
+    }
 
-    // 计时起点（用于 show_window 时显示 FPS）
-    double t = show_window_ ? (double)cv::getTickCount() : 0.0;
+    {
+        std::lock_guard<std::mutex> lock(latest_mutex_);
+        latest_ = std::move(slot);
+        has_new_frame_ = true;
+    }
+    frame_cv_.notify_one();
+}
+
+void VisionDetectNode::processing_loop()
+{
+    while (processing_running_ && rclcpp::ok())
+    {
+        FrameSlot slot;
+        {
+            std::unique_lock<std::mutex> lock(latest_mutex_);
+            frame_cv_.wait(lock, [this]
+            {
+                return has_new_frame_ || !processing_running_;
+            });
+            if (!processing_running_)
+            {
+                break;
+            }
+            slot = latest_;
+            has_new_frame_ = false;
+        }
+        process_frame(slot.frame, slot.prepared);
+    }
+}
+
+void VisionDetectNode::process_frame(cv::Mat frame, const PreparedInput &prepared)
+{
+    // 隔帧处理：处理能力不足时按参数降帧（结果发布线程仍按 60 Hz 重复最近状态）
+    if (process_every_nth_frame_ > 1)
+    {
+        frame_counter_ = (frame_counter_ + 1) % process_every_nth_frame_;
+        if (frame_counter_ != 1)
+        {
+            return;
+        }
+    }
+
+    // 计时起点：滚动帧率统计与窗口 FPS 叠加共用
+    const double t = (double)cv::getTickCount();
+    // 本帧 YOLO 最佳置信度（无检测保持 0，供调试话题引用）
+    float best_score = 0;
 
     // ===========================
     // 2. 模式控制
@@ -201,11 +252,12 @@ void VisionDetectNode::image_callback(const sensor_msgs::msg::Image::SharedPtr m
     // 检查检测器是否初始化成功
     if (need_yolo_detection && yolo_detector_)
     {
-        // 使用封装好的 YoloDetector 进行推理
-        std::vector<Detection> results = yolo_detector_->detect(frame);
+        // 已预处理的直接推理（GPU），与回调线程的下一帧预处理并行
+        std::vector<Detection> results = prepared.blob.empty()
+                                          ? yolo_detector_->detect(frame)
+                                          : yolo_detector_->detect_prepared(prepared);
 
-        // 寻找最佳目标 (置信度最高)
-        float best_score = 0;
+        // 寻找最佳目标 (置信度最高)，best_score 为函数级变量供调试信息引用
         cv::Rect best_rect;
         bool has_valid_detection = false;
 
@@ -304,9 +356,49 @@ void VisionDetectNode::image_callback(const sensor_msgs::msg::Image::SharedPtr m
     }
 
     // ===========================
-    // 6. 显示与帧率（仅 show_window=true 时绘制，无头环境默认关闭）
+    // 5.5 滚动帧率 + 调试话题发布
     // ===========================
-    if (show_window_)
+    // 滚窗（最近 30 个处理帧）计算处理帧率
+    process_stamps_.push_back(t);
+    if (process_stamps_.size() > 30)
+    {
+        process_stamps_.erase(process_stamps_.begin());
+    }
+    if (process_stamps_.size() >= 2)
+    {
+        const double span_ticks = process_stamps_.back() - process_stamps_.front();
+        if (span_ticks > 1e-9)
+        {
+            rolling_fps_ = cv::getTickFrequency() * (process_stamps_.size() - 1) / span_ticks;
+        }
+    }
+
+    if (detect_debug_publisher_ != nullptr)
+    {
+        // 单帧总耗时（含预处理/推理/后处理，不含显示节流帧的 imshow）
+        const double proc_ms = (double)cv::getTickCount() - t;
+        std_msgs::msg::String debug_msg;
+        std::ostringstream oss;
+        oss << "status=" << (status_text.empty() ? "Scanning" : status_text)
+            << " box=[" << (target_found
+                            ? std::to_string(result_rect.x) + "," + std::to_string(result_rect.y) + ","
+                              + std::to_string(result_rect.width) + "," + std::to_string(result_rect.height)
+                            : std::string("-1,-1,-1,-1"))
+            << "] score=" << best_score
+            << " yolo_inf_ms=" << (yolo_detector_ ? yolo_detector_->lastInferenceMs() : 0.0)
+            << " proc_ms=" << proc_ms * 1000.0 / cv::getTickFrequency()
+            << " proc_fps=" << rolling_fps_
+            << " ep=" << (yolo_detector_ && yolo_detector_->cudaEnabled() ? "CUDA" : "CPU");
+        debug_msg.data = oss.str();
+        detect_debug_publisher_->publish(debug_msg);
+
+        RCLCPP_INFO_THROTTLE(get_logger(), *get_clock(), 2000, "%s", debug_msg.data.c_str());
+    }
+
+    // ===========================
+    // 6. 显示与帧率（仅 show_window=true 时绘制；imshow/waitKey 开销大，隔 3 帧显示一次）
+    // ===========================
+    if (show_window_ && ++display_counter_ % 3 == 1)
     {
         if (target_found)
         {
@@ -322,12 +414,18 @@ void VisionDetectNode::image_callback(const sensor_msgs::msg::Image::SharedPtr m
             }
         }
 
-        double fps = cv::getTickFrequency() / ((double)cv::getTickCount() - t);
-        std::string frame_label = "FPS: " + std::to_string(fps).substr(0, 5);
+        std::string frame_label = "FPS: " + std::to_string(rolling_fps_).substr(0, 5) +
+                                  "  EP: " + (yolo_detector_->cudaEnabled() ? "CUDA" : "CPU") +
+                                  "  inf: " + std::to_string(yolo_detector_->lastInferenceMs()).substr(0, 5) + "ms";
         cv::putText(frame, frame_label, cv::Point(20, 80), cv::FONT_HERSHEY_SIMPLEX, 0.8, cv::Scalar(255, 255, 0), 2);
 
-        cv::namedWindow("Result", cv::WINDOW_NORMAL);
-        cv::resizeWindow("Result", 640, 640);
+        // 窗口只创建/设定一次（namedWindow/resizeWindow 是 X11 往返，不能逐帧调用）
+        if (!window_initialized_)
+        {
+            cv::namedWindow("Result", cv::WINDOW_NORMAL);
+            cv::resizeWindow("Result", 640, 640);
+            window_initialized_ = true;
+        }
         cv::imshow("Result", frame);
         cv::waitKey(1);
     }

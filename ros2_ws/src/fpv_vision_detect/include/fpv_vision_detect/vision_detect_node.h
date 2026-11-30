@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include <condition_variable>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -9,6 +10,7 @@
 #include <opencv2/core/mat.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <sensor_msgs/msg/image.hpp>
+#include <std_msgs/msg/string.hpp>
 #include <cv_bridge/cv_bridge.h>
 #include <fpv_msgs/msg/rect_msg.hpp>
 
@@ -29,8 +31,14 @@ private:
     // 初始化 YOLO 检测器
     void init_yolo_detector();
 
-    // 图像回调：检测/跟踪一帧并更新最近结果
+    // 图像回调：只做格式转换并把最新帧递给处理线程（重活不占执行器）
     void image_callback(const sensor_msgs::msg::Image::SharedPtr msg);
+
+    // 处理线程：始终取最新帧执行检测管线，积压旧帧直接丢弃
+    void processing_loop();
+
+    // 单帧检测管线（YOLO/跟踪/结果更新/调试发布/显示）；prepared 为空时走串行 detect()
+    void process_frame(cv::Mat frame, const PreparedInput &prepared);
 
     // 60Hz 结果发布线程：无新帧也重复发布最近状态
     void uav_detect_result_loop();
@@ -41,6 +49,8 @@ private:
     /************************话题与参数************************/
     rclcpp::Subscription<sensor_msgs::msg::Image>::SharedPtr uav_image_sub_;
     rclcpp::Publisher<fpv_msgs::msg::RectMsg>::SharedPtr uav_detect_result_publisher_;
+    // 人类可读的检测调试信息（模式、框、置信度、推理耗时、帧率、EP），逐处理帧发布
+    rclcpp::Publisher<std_msgs::msg::String>::SharedPtr detect_debug_publisher_;
 
     // 丢失目标时是否用 YOLO 重识别并重启跟踪
     bool enable_tracking_ = true;
@@ -50,6 +60,30 @@ private:
     int frame_counter_ = 0;
     // YOLO 最佳候选的业务过滤阈值
     double target_confidence_ = 0.8;
+
+    /************************帧率统计（处理线程单线程访问）************************/
+    // 最近处理帧的完成时刻，滚窗算处理帧率
+    std::vector<double> process_stamps_;
+    double rolling_fps_ = 0.0;
+
+    /************************推理流水线************************/
+    // 最新帧槽位：原始帧 + 纯 YOLO 模式下回调线程完成的预处理产物。
+    // 预处理（CPU）与工作线程正在进行的推理（GPU）并行，消除串行等待。
+    struct FrameSlot
+    {
+        cv::Mat frame;
+        PreparedInput prepared;
+    };
+    std::thread processing_thread_;
+    std::condition_variable frame_cv_;
+    std::mutex latest_mutex_;
+    FrameSlot latest_;
+    bool has_new_frame_ = false;
+    std::atomic<bool> processing_running_{true};
+    // 窗口显示节流计数（imshow/waitKey 开销大，隔帧显示）
+    int display_counter_ = 0;
+    // Result 窗口仅初始化一次
+    bool window_initialized_ = false;
 
     /************************LightTrack跟踪部分************************/
     LightTrack *siam_tracker_ = nullptr;
