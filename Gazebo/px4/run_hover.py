@@ -107,6 +107,11 @@ def run_session(args):
         with airframe.open("a") as config:
             config.write("\nparam set-default COM_DISARM_PRFLT -1\nparam set-default COM_DISARM_LAND -1\n")
             config.write(f"param set-default MPC_TILTMAX_AIR {tilt_limit}\n")
+    # 本会话不使用 MAVLink（Offboard 走 uXRCE-DDS），禁用 PX4 默认自启的四个
+    # MAVLink 实例（GCS/Onboard/相机载荷/云台）。注意该脚本被 rcS source，
+    # 不能在脚本内用 exit，直接替换为注释即可。
+    (run / "etc/init.d-posix/px4-rc.mavlink").write_text(
+        "#!/bin/sh\n# MAVLink disabled: this session communicates over uXRCE-DDS only.\n")
     (run / "rootfs").mkdir()
     env = dict(os.environ, GZ_PARTITION=run.name, GZ_IP="127.0.0.1",
                GZ_SIM_RESOURCE_PATH=str(GAZEBO / "models"), ROS_DOMAIN_ID="91",

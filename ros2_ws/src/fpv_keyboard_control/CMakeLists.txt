@@ -30,6 +30,14 @@ target_compile_features(keyboard_control_node PRIVATE cxx_std_17)
 target_compile_options(keyboard_control_node PRIVATE -Wall -Wextra -Wpedantic)
 install(TARGETS keyboard_control_node DESTINATION lib/${PROJECT_NAME})
 if(BUILD_TESTING)
+    find_package(ament_cmake_test REQUIRED)
+    set(fault_results "${AMENT_TEST_RESULTS_DIR}/${PROJECT_NAME}/keyboard_faults.xml")
+    ament_add_test(keyboard_faults
+        COMMAND "$<TARGET_FILE:Python3::Interpreter>" -B -m pytest -q -p no:cacheprovider
+                "${CMAKE_CURRENT_SOURCE_DIR}/test/test_keyboard_faults.py" "--junitxml=${fault_results}"
+        RESULT_FILE "${fault_results}"
+        ENV "KEYBOARD_NODE=$<TARGET_FILE:keyboard_control_node>" "ROS_DOMAIN_ID=173"
+            "ROS_LOCALHOST_ONLY=1" "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1")
     find_package(ament_cmake_gtest REQUIRED)
     ament_add_gtest(flight_targets_test test/flight_targets_test.cpp src/flight_targets.cpp)
     target_include_directories(flight_targets_test PRIVATE include)

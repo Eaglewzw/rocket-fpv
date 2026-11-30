@@ -9,8 +9,6 @@ using namespace std::chrono_literals;
 
 Px4Offboard::Px4Offboard(rclcpp::Node &node)
 {
-    status_sub_ = node.create_subscription<VehicleStatus>("fmu/out/vehicle_status_v1", rclcpp::SensorDataQoS(),
-                  std::bind(&Px4Offboard::vehicle_status_callback, this, std::placeholders::_1));
     land_sub_ = node.create_subscription<VehicleLandDetected>("fmu/out/vehicle_land_detected", rclcpp::SensorDataQoS(),
                 [this](VehicleLandDetected::ConstSharedPtr msg)
     {
@@ -22,9 +20,9 @@ Px4Offboard::Px4Offboard(rclcpp::Node &node)
     command_pub_ = node.create_publisher<VehicleCommand>("fmu/in/vehicle_command", 10);
 }
 
-void Px4Offboard::vehicle_status_callback(VehicleStatus::ConstSharedPtr msg)
+void Px4Offboard::update_status(const VehicleStatus &status)
 {
-    status_ = *msg;
+    status_ = status;
     status_time_ = std::chrono::steady_clock::now();
 }
 

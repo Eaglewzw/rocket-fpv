@@ -15,6 +15,7 @@ class Px4Offboard
 {
 public:
     explicit Px4Offboard(rclcpp::Node &node);
+    void update_status(const px4_msgs::msg::VehicleStatus &status);
     bool ready() const;
     bool armed() const;
     bool landed() const
@@ -29,13 +30,11 @@ public:
     void publish_target(px4_msgs::msg::VehicleRatesSetpoint target, uint64_t stamp);
 
 private:
-    void vehicle_status_callback(px4_msgs::msg::VehicleStatus::ConstSharedPtr msg);
     void publish_vehicle_command(uint32_t command, float param1, float param2 = 0);
     bool landed_{};
     rclcpp::Subscription<px4_msgs::msg::VehicleLandDetected>::SharedPtr land_sub_;
     px4_msgs::msg::VehicleStatus status_{};
     std::chrono::steady_clock::time_point status_time_{};
-    rclcpp::Subscription<px4_msgs::msg::VehicleStatus>::SharedPtr status_sub_;
     rclcpp::Publisher<px4_msgs::msg::OffboardControlMode>::SharedPtr mode_pub_;
     rclcpp::Publisher<px4_msgs::msg::TrajectorySetpoint>::SharedPtr trajectory_pub_;
     rclcpp::Publisher<px4_msgs::msg::VehicleRatesSetpoint>::SharedPtr rates_pub_;
