@@ -51,6 +51,8 @@ private:
     rclcpp::Publisher<fpv_msgs::msg::RectMsg>::SharedPtr uav_detect_result_publisher_;
     // 人类可读的检测调试信息（模式、框、置信度、推理耗时、帧率、EP），逐处理帧发布
     rclcpp::Publisher<std_msgs::msg::String>::SharedPtr detect_debug_publisher_;
+    // 带检测框/状态/FPS 叠加的标注图像（rqt_image_view 可视用）
+    rclcpp::Publisher<sensor_msgs::msg::Image>::SharedPtr detect_image_publisher_;
 
     // 丢失目标时是否用 YOLO 重识别并重启跟踪
     bool enable_tracking_ = true;

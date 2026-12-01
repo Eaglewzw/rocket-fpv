@@ -23,9 +23,9 @@ namespace fpv_vision_png
 enum class VpngState : uint8_t
 {
     TAKE_OFF,    // 请求 Offboard 与解锁，爬升到待机高度
-    SEARCHING,   // 悬停等待视觉检测到目标
+    SEARCHING,   // 向前推进并等待视觉检测到目标
     INTERCEPT,   // 视觉 PNG 导引拦截中
-    TRACK_LOST,  // 目标长时间丢失，零速慢旋搜索
+    TRACK_LOST,  // 目标长时间丢失，减速追击并执行返航约束
     DONE         // 命中目标，悬停
 };
 
@@ -41,6 +41,16 @@ public:
                                      float &vx, float &vy, float &vz);
     // 纯函数：相机→机体旋转矩阵（θ 为镜头俯仰实测角，0° 对地、90° 正前）
     static Eigen::Matrix3d camera_to_body(double lens_pitch_rad, bool image_roll_180);
+    // 纯函数：相邻单位 LOS 向量与时间间隔 → NED 视线角速度
+    static Eigen::Vector3d los_angular_rate(const Eigen::Vector3d &previous_los,
+                                            const Eigen::Vector3d &current_los, double dt);
+    // 纯函数：按给定角速度旋转单位方向，并限制角速度模长
+    static Eigen::Vector3d rotate_direction(const Eigen::Vector3d &direction,
+                                            const Eigen::Vector3d &rate, double dt,
+                                            double max_rate);
+    // 纯函数：限制单位方向相对 NED 水平面的俯仰角（Down 为正）
+    static Eigen::Vector3d limit_elevation(const Eigen::Vector3d &direction,
+                                           double max_elevation);
 
     VisionPng();
 
@@ -81,7 +91,7 @@ private:
     void publish_setpoint(float vx, float vy, float vz, float yaw_rate);
     void publish_position_setpoint(float x, float y, float z);
     void publish_vehicle_command(uint16_t command, float param1 = 0.0f, float param2 = 0.0f);
-    void png_calculate();
+    void png_calculate(uint64_t sample_time_us);
     void enter_searching();
 
     void camera_info_callback(const sensor_msgs::msg::CameraInfo &msg);
@@ -92,15 +102,16 @@ private:
     void hit_callback(const std_msgs::msg::Bool &msg);
 
     // ---- 参数 ----
-    double n_png_{4.0};      // 比例导引系数（与参考工程同名参数对齐，实际增益用 kv/kz）
-    double kv_{4.0};         // 仰角 PNG 增益
-    double kz_{4.0};         // 方位 PNG 增益
-    double speed_cmd_{5.0};  // 期望拦截速度上限 m/s
-    double d_gain_{1.0};     // 速度递增增益 m/s
-    double k1_yaw_{0.0025};  // FOV 偏航比例增益 rad/s per px
-    double k2_yaw_{0.001};   // FOV 偏航微分增益 rad/s per px/帧
-    double k_ey_{0.0125};    // ey→vz 垂直补偿增益 m/s per px
-    int coast_thresh_{120};  // 丢失帧数小于该值惯性续飞（合成图像检测稀疏，记忆窗口放宽）
+    double n_png_{4.0};             // 三维比例导引系数
+    double los_filter_alpha_{0.35}; // LOS 角速度低通系数，越大越跟手、噪声也越多
+    double max_los_rate_{3.0};      // 参与滤波的 LOS 角速度上限 rad/s
+    double max_direction_rate_{2.0};// 期望速度方向变化率上限 rad/s
+    double speed_cmd_{5.0};         // 对准时期望拦截速度上限 m/s
+    double d_gain_{1.0};            // 速度递增增益 m/s
+    double k_fov_yaw_{2.0};         // FOV 角度误差偏航反馈增益 s^-1
+    double slowdown_angle_{0.5};    // 开始明显减速对准的光轴误差 rad
+    double lost_prediction_horizon_{0.75}; // 丢失后 LOS 外推的最大时长 s
+    int coast_thresh_{120};         // 短丢失预测窗口，按检测发布计数
     double acquire_v_angle_max_{0.6};  // 获取门控：LOS 仰角陡峭向下（>0.6 rad）的检测视为
     // 地面特征误检，直接忽略——真实目标与本机高度相近，
     // LOS 接近水平
@@ -126,25 +137,29 @@ private:
     double local_x_{}, local_y_{};          // NED 水平位置（返航判定用）
     bool position_ok_{};                    // 已收到有效水平位置
     double roll_{}, pitch_{}, yaw_{};       // 机体姿态（fmu/out/vehicle_attitude 四元数换算）
-    float vel_vx_{}, vel_vy_{}, vel_vz_{};  // NED 速度（位置节拍缓存，供 d_v 与调试）
+    float vel_vx_{}, vel_vy_{}, vel_vz_{};  // NED 速度（位置节拍缓存，供速度指令与调试）
     float local_z_{};                       // NED 高度（起飞判定用）
 
     // ---- 检测缓存 ----
     int detect_x_{}, detect_y_{}, detect_h_{};
     int detect_w_{-1};  // <0 = 目标丢失
     int lost_frames_{};
+    double lost_seconds_{};
+    uint64_t last_detection_stamp_ns_{};
 
     // ---- PNG 导引状态 ----
-    double los_angle_v_{}, los_angle_z_{};
-    double last_los_angle_v_{}, last_los_angle_z_{};
-    double d_v_angle_v_{}, d_v_angle_z_{};
-    double last_v_angle_v_{}, last_v_angle_z_{};
+    double los_angle_v_{}, los_angle_z_{};  // 仅用于几何门控与调试输出
+    double d_v_angle_v_{}, d_v_angle_z_{};  // 由期望单位方向换算，供调试输出
     double ex_{}, ey_{};
-    double d_yaw_{}, last_ex_{};
+    double d_yaw_{};
     float coast_vx_{}, coast_vy_{}, coast_vz_{}, coast_yaw_{};
     bool png_initialized_{};
+    Eigen::Vector3d desired_direction_{Eigen::Vector3d::UnitX()};
+    Eigen::Vector3d last_valid_los_{Eigen::Vector3d::UnitX()};
+    Eigen::Vector3d filtered_los_rate_{Eigen::Vector3d::Zero()};
     Eigen::Vector3d last_los_vec_{0.0, 0.0, 0.0};  // 上一帧 NED LOS 向量，用于重复帧检测
     uint64_t last_png_sample_{};
+    uint64_t last_los_sample_us_{};
 
     // ---- 搜索推进状态 ----
     double search_h0_{};                  // 进入 SEARCHING 时的机头航向（NED rad）

@@ -26,11 +26,20 @@ GAZEBO = HERE.parent
 
 
 def add_target(world, px4):
-    # 黑色目标机在默认暗地板上没有对比度，检测模型需要可分的背景。
+    # 广场石砖地面：PBR albedo_map 贴图（传感器渲染已验证可用）。
+    # 注：不能注入无贴图的 ambient/diffuse <material>——会让本机 Gazebo 8.15 的
+    # OGRE2 传感器渲染只输出清屏色（相机全盲，已多轮实证）。PBR 贴图路径无此问题。
     floor_visual = world.find("model[@name='floor']/link[@name='floor']/visual[@name='floor_visual']")
-    material = ET.SubElement(floor_visual, "material")
-    ET.SubElement(material, "ambient").text = "0.75 0.75 0.75 1"
-    ET.SubElement(material, "diffuse").text = "0.8 0.8 0.8 1"
+    mat = ET.SubElement(floor_visual, "material")
+    # 基础底色：纹理加载失败时也能看到暖灰地面而非纯黑
+    ET.SubElement(mat, "ambient").text = "0.75 0.72 0.68 1"
+    ET.SubElement(mat, "diffuse").text = "0.80 0.77 0.73 1"
+    pbr = ET.SubElement(mat, "pbr")
+    metal = ET.SubElement(pbr, "metal")
+    ET.SubElement(metal, "metalness").text = "0.0"
+    ET.SubElement(metal, "roughness").text = "0.9"
+    # 纹理通过模型资源路径引用（GZ_SIM_RESOURCE_PATH 包含 Gazebo/models）
+    ET.SubElement(metal, "albedo_map").text = "materials/textures/plaza_tiles.jpg"
     scene = ET.SubElement(world, "scene")
     ET.SubElement(scene, "ambient").text = "0.7 0.7 0.7 1"
     ET.SubElement(scene, "background").text = "0.55 0.62 0.72 1"
@@ -40,7 +49,7 @@ def add_target(world, px4):
     gz_assets = px4 / "Tools/simulation/gz"
     target = ET.parse(gz_assets / "models/x500_base/model.sdf").find("model")
     target.set("name", "target_drone")
-    target.find("pose").text = "8 0 0.15 0 0 0"
+    target.find("pose").text = "20 0 0.15 0 0 0"
     for motor in ET.parse(gz_assets / "models/x500/model.sdf").find("model").findall("plugin"):
         target.append(motor)
     world.append(target)
@@ -171,11 +180,16 @@ def run_session(args, gui):
                                          "-p", "motion_mode:=circle",
                                          "-p", "radius:=1.8",
                                          "-p", "angular_speed:=0.2",
-                                         "-p", "circle_altitude:=-2.0",
+                                         "-p", "circle_altitude:=-12.5",
                                          "-p", "center_x:=0.0",
-                                         "-p", "center_y:=-8.0"]),
+                                         "-p", "center_y:=0.0"]),
                    launch("flight", [sys.executable, "-s", "-u", HERE / "monitor_distance.py",
                                      run, str(args.success_radius), str(args.timeout)])]
+        # 可选：受控对照实验用合成视觉注入器（以子进程方式启动，与判官同环境）
+        if os.environ.get("RF_SYNTHETIC_VISION"):
+            synth = os.environ["RF_SYNTHETIC_VISION"]
+            servers.append(launch("synthetic_vision",
+                                  [sys.executable, "-s", "-u", synth]))
         while servers[-1].poll() is None:
             if any(p.poll() is not None for p in servers[:-1]):
                 raise RuntimeError(f"Simulation service exited. See logs in {run}")

@@ -82,6 +82,8 @@ VisionDetectNode::VisionDetectNode() : Node("vision_detect_node")
     uav_detect_result_publisher_ = this->create_publisher<fpv_msgs::msg::RectMsg>("/fpv_camera/detect_result", 10);
     // 人类可读的检测调试信息：status/box/score/yolo_inf_ms/proc_fps/ep
     detect_debug_publisher_ = this->create_publisher<std_msgs::msg::String>("/fpv_camera/detect_debug", 10);
+    // 标注图像（框/状态/FPS 叠加），rqt_image_view 订阅显示
+    detect_image_publisher_ = this->create_publisher<sensor_msgs::msg::Image>("/fpv_camera/detect_image", 1);
     uav_detect_result_thread_ = std::thread(&VisionDetectNode::uav_detect_result_loop, this);
     processing_thread_ = std::thread(&VisionDetectNode::processing_loop, this);
 
@@ -396,9 +398,10 @@ void VisionDetectNode::process_frame(cv::Mat frame, const PreparedInput &prepare
     }
 
     // ===========================
-    // 6. 显示与帧率（仅 show_window=true 时绘制；imshow/waitKey 开销大，隔 3 帧显示一次）
+    // 6. 标注输出：绘制框/状态/帧率并发布标注图像话题（rqt 可视用，隔帧节流）；
+    //    show_window=true 时另弹调试窗口
     // ===========================
-    if (show_window_ && ++display_counter_ % 3 == 1)
+    if (++display_counter_ % 2 == 1)
     {
         if (target_found)
         {
@@ -414,20 +417,37 @@ void VisionDetectNode::process_frame(cv::Mat frame, const PreparedInput &prepare
             }
         }
 
-        std::string frame_label = "FPS: " + std::to_string(rolling_fps_).substr(0, 5) +
-                                  "  EP: " + (yolo_detector_->cudaEnabled() ? "CUDA" : "CPU") +
-                                  "  inf: " + std::to_string(yolo_detector_->lastInferenceMs()).substr(0, 5) + "ms";
-        cv::putText(frame, frame_label, cv::Point(20, 80), cv::FONT_HERSHEY_SIMPLEX, 0.8, cv::Scalar(255, 255, 0), 2);
-
-        // 窗口只创建/设定一次（namedWindow/resizeWindow 是 X11 往返，不能逐帧调用）
-        if (!window_initialized_)
+        if (yolo_detector_)
         {
-            cv::namedWindow("Result", cv::WINDOW_NORMAL);
-            cv::resizeWindow("Result", 640, 640);
-            window_initialized_ = true;
+            std::string frame_label = "FPS: " + std::to_string(rolling_fps_).substr(0, 5) +
+                                      "  EP: " + (yolo_detector_->cudaEnabled() ? "CUDA" : "CPU") +
+                                      "  inf: " + std::to_string(yolo_detector_->lastInferenceMs()).substr(0, 5) + "ms";
+            cv::putText(frame, frame_label, cv::Point(20, 80), cv::FONT_HERSHEY_SIMPLEX, 0.8, cv::Scalar(255, 255, 0), 2);
         }
-        cv::imshow("Result", frame);
-        cv::waitKey(1);
+
+        // 发布标注图像：rqt_image_view /fpv_camera/detect_image
+        if (detect_image_publisher_ != nullptr && detect_image_publisher_->get_subscription_count() > 0)
+        {
+            cv_bridge::CvImage out_msg;
+            out_msg.header.stamp = this->now();
+            out_msg.encoding = sensor_msgs::image_encodings::BGR8;
+            out_msg.image = frame;
+            const sensor_msgs::msg::Image::SharedPtr img_msg = out_msg.toImageMsg();
+            detect_image_publisher_->publish(*img_msg);
+        }
+
+        if (show_window_)
+        {
+            // 窗口只创建/设定一次（namedWindow/resizeWindow 是 X11 往返，不能逐帧调用）
+            if (!window_initialized_)
+            {
+                cv::namedWindow("Result", cv::WINDOW_NORMAL);
+                cv::resizeWindow("Result", 640, 640);
+                window_initialized_ = true;
+            }
+            cv::imshow("Result", frame);
+            cv::waitKey(1);
+        }
     }
 }
 
