@@ -10,6 +10,19 @@
   <a href="CAD/rocket-fpv.jpg"><img src="CAD/rocket-fpv.jpg" alt="火箭穿越机 SolidWorks 总装的棚拍渲染：机身近水平置于展台，镜头透过机头保护窗朝向正前方" width="80%"></a>
 </p>
 
+## ROS 2 拦截仿真
+
+在仓库根目录运行：
+
+```bash
+source /opt/ros/humble/setup.bash
+source ~/ros2_ws/install/setup.bash
+source ros2_ws/install/setup.bash
+python3 Gazebo/px4/run_intercept.py
+```
+
+加 `--headless` 可无窗口运行。
+
 ## Unity 飞行实录
 
 <p align="center">

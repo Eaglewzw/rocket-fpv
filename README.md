@@ -17,3 +17,14 @@ This repository provides assets for simulation experiments with Rocket FPV, a ro
 </p>
 
 The aircraft pitches forward to 60° and reaches 30.32 m/s horizontally while climbing. In a separate hover test, a 10 m/s crosswind carries it 3.84 m sideways in 1.5 s. Slow motion shows the right rotor stopping on ground contact and spinning again after reset.
+
+## ROS 2 interception simulation
+
+Run from the repository root:
+
+```bash
+source /opt/ros/humble/setup.bash
+source ~/ros2_ws/install/setup.bash
+source ros2_ws/install/setup.bash
+python3 Gazebo/px4/run_intercept.py
+```

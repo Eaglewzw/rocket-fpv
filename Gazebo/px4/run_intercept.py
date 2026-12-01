@@ -2,8 +2,8 @@
 
 Launches Gazebo with both vehicles, PX4 SITL for each, the camera bridge,
 detection, the autonomous vision_png node and the target motion driver, then
-judges the intercept from Gazebo ground truth. The Gazebo window opens on the
-desktop: headless rendering produces blank camera frames on this machine.
+judges the intercept from Gazebo ground truth. The Gazebo window opens by
+default; --headless keeps camera rendering active through hardware EGL.
 """
 import argparse
 from contextlib import ExitStack
@@ -61,7 +61,7 @@ def main():
     parser.add_argument("--no-detect", action="store_true",
                         help="Skip the YOLO detection node (isolates GPU load from the sim)")
     parser.add_argument("--headless", action="store_true",
-                        help="Force server-only rendering (camera frames come out blank on this machine)")
+                        help="Run server-only with hardware EGL camera rendering")
     parser.add_argument("--success-radius", type=float, default=1.0,
                         help="Ground-truth distance in metres that counts as an intercept")
     parser.add_argument("--timeout", type=float, default=240.0,
@@ -121,6 +121,8 @@ def run_session(args, gui):
     (run / "rootfs").mkdir()
     (run / "rootfs_target").mkdir()  # 双 PX4 共享 rootfs 时 logger 建目录竞态会崩实例
 
+    runtime_dirs = [Path.home() / "onnxruntime" / name for name in ("lib", "cuda_libs")]
+    runtime_path = os.pathsep.join(str(path) for path in runtime_dirs if path.is_dir())
     env = dict(os.environ, GZ_PARTITION=run.name, GZ_IP="127.0.0.1",
                GZ_SIM_RESOURCE_PATH=os.pathsep.join(
                    filter(None, (str(GAZEBO / "models"), str(px4 / "Tools/simulation/gz/models")))),
@@ -128,6 +130,8 @@ def run_session(args, gui):
                PX4_SYS_AUTOSTART="4902", PX4_GZ_STANDALONE="1",
                PX4_GZ_MODEL_NAME="rocket_fpv", PX4_GZ_WORLD="flight_bench",
                PX4_UXRCE_DDS_NS="", PX4_UXRCE_DDS_PORT="20919")
+    env["LD_LIBRARY_PATH"] = os.pathsep.join(
+        filter(None, (runtime_path, env.get("LD_LIBRARY_PATH"))))
     target_env = dict(env, PX4_SYS_AUTOSTART="4001", PX4_GZ_MODEL_NAME="target_drone")
     target_env.pop("PX4_GZ_MODEL_POSE", None)
 
@@ -161,10 +165,13 @@ def run_session(args, gui):
 
         gz = ["gz", "sim", "-r"] + (["-s", "--headless-rendering"] if args.headless else [])
         gz_env = env
-        if args.headless:
-            # 无头渲染在这台机器上走 EGL 硬件路径会输出空白帧（libEGL dri2 失败），
-            # 用 llvmpipe 软件渲染给出真实画面；640x480@30Hz 负载可接受。
-            gz_env = dict(env, LIBGL_ALWAYS_SOFTWARE="1")
+        nvidia_egl = Path("/usr/share/glvnd/egl_vendor.d/10_nvidia.json")
+        if args.headless and nvidia_egl.is_file():
+            gz_env = dict(env,
+                          __EGL_VENDOR_LIBRARY_FILENAMES=str(nvidia_egl),
+                          __GLX_VENDOR_LIBRARY_NAME="nvidia")
+            gz_env.pop("DISPLAY", None)
+            gz_env.pop("LIBGL_ALWAYS_SOFTWARE", None)
         servers = [launch("gazebo", gz + [run / "world.sdf"], gz_env),
                    launch("agent", ["MicroXRCEAgent", "udp4", "-p", "20919"]),
                    launch("px4", [build / "bin/px4", "-d", "-i", "0", "-w",
