@@ -1,9 +1,9 @@
 """Dual-vehicle intercept simulation: Rocket FPV + x500 target with the vision chain.
 
 Launches Gazebo with both vehicles, PX4 SITL for each, the camera bridge,
-detection, the autonomous vision_png node and the target motion driver, then
-judges the intercept from Gazebo ground truth. The Gazebo window opens by
-default; --headless keeps camera rendering active through hardware EGL.
+the selected 3D PNG guidance node and the target motion driver, then judges
+the intercept from Gazebo ground truth. The Gazebo window opens by default;
+--headless keeps camera rendering active through hardware EGL.
 """
 import argparse
 from contextlib import ExitStack
@@ -60,6 +60,8 @@ def main():
     parser.add_argument("--px4", type=Path, default=Path.home() / "PX4-Autopilot")
     parser.add_argument("--no-detect", action="store_true",
                         help="Skip the YOLO detection node (isolates GPU load from the sim)")
+    parser.add_argument("--guidance", choices=("vision", "ground-truth"), default="vision",
+                        help="Use camera PNG or position-based PNG from Gazebo ground truth")
     parser.add_argument("--headless", action="store_true",
                         help="Run server-only with hardware EGL camera rendering")
     parser.add_argument("--success-radius", type=float, default=1.0,
@@ -84,7 +86,10 @@ def run_session(args, gui):
     from ament_index_python.packages import get_package_prefix
     camera = Path(get_package_prefix("fpv_camera_control")) / "lib/fpv_camera_control/camera_control_node"
     detect = Path(get_package_prefix("fpv_vision_detect")) / "lib/fpv_vision_detect/vision_detect_node"
-    png = Path(get_package_prefix("fpv_vision_png")) / "lib/fpv_vision_png/vision_png_node"
+    if args.guidance == "ground-truth":
+        guidance = Path(get_package_prefix("fpv_png_guidance")) / "lib/fpv_png_guidance/png_guidance_node"
+    else:
+        guidance = Path(get_package_prefix("fpv_vision_png")) / "lib/fpv_vision_png/vision_png_node"
     target_sim = Path(get_package_prefix("fpv_target_sim")) / "lib/fpv_target_sim/target_sim_node"
 
     px4 = args.px4.resolve()
@@ -100,9 +105,12 @@ def run_session(args, gui):
     # 拦截机：Offboard 专用参数 + 放宽 Offboard 信号丢失窗口（检测/跟踪的 GPU
     # 突发会让 lockstep 时钟抖动，setpoint 流出现空档）。
     airframe = run / "etc/init.d-posix/airframes/4902_gz_rocket_fpv"
+    tilt_limit = 45 if args.guidance == "ground-truth" else 30
     with airframe.open("a") as config:
         config.write("\nparam set-default COM_DISARM_PRFLT -1\nparam set-default COM_DISARM_LAND -1\n")
-        config.write("param set-default MPC_TILTMAX_AIR 30\nparam set-default COM_OF_LOSS_T 3.0\n")
+        config.write(f"param set-default MPC_TILTMAX_AIR {tilt_limit}\nparam set-default COM_OF_LOSS_T 3.0\n")
+        if args.guidance == "ground-truth":
+            config.write("param set-default MPC_XY_VEL_MAX 12\n")
     # 目标机：脚本驱动的靶机，跳过完整解锁自检（双机仿真下 EKF 偶发姿态一致性
     # 告警会永久卡住解锁）；无 RC；全量 DDS 话题集（否则 vehicle_status_v1 与
     # vehicle_local_position 不发布）。这些参数用 PX4_* 环境变量设置不生效，
@@ -179,10 +187,10 @@ def run_session(args, gui):
                    launch("px4_target", [build / "bin/px4", "-d", "-i", "1", "-w",
                                          run / "rootfs_target", run / "etc"], target_env),
                    launch("camera", [camera]),
-                   *([] if args.no_detect else
+                   *([] if args.no_detect or args.guidance == "ground-truth" else
                      [launch("vision_detect", [detect, "--ros-args", "-p", "target_confidence:=0.35",
                                                         "-p", "process_every_nth_frame:=1"])]),
-                   launch("vision_png", [png]),
+                   launch("guidance", [guidance]),
                    launch("target_sim", [target_sim, "--ros-args",
                                          "-p", "motion_mode:=circle",
                                          "-p", "radius:=1.8",

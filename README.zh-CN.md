@@ -21,7 +21,7 @@ source ros2_ws/install/setup.bash
 python3 Gazebo/px4/run_intercept.py
 ```
 
-加 `--headless` 可无窗口运行。
+加 `--guidance ground-truth` 测试位置输入的独立 PNG；加 `--headless` 可无窗口运行。
 
 ## Unity 飞行实录
 

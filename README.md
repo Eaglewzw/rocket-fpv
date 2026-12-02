@@ -28,3 +28,5 @@ source ~/ros2_ws/install/setup.bash
 source ros2_ws/install/setup.bash
 python3 Gazebo/px4/run_intercept.py
 ```
+
+Add `--guidance ground-truth` for standalone position-based PNG; add `--headless` to hide the Gazebo window.
