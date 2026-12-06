@@ -11,7 +11,7 @@ using fpv_msgs::msg::DataMsg;
 using fpv_msgs::msg::RectMsg;
 namespace
 {
-constexpr uint64_t k_png_interval_us = 50000;  // PNG 数学更新节拍 20Hz
+constexpr uint64_t k_png_interval_us = 10000;  // PNG 数学更新节拍 100Hz（仅在新相机帧到达时触发）
 constexpr float unused = std::numeric_limits<float>::quiet_NaN();
 
 // 机体→NED 旋转矩阵（ZYX 欧拉角，与参考工程 los_control 保持一致）
@@ -44,7 +44,7 @@ void VisionPng::velocity_from_angles(double v_angle, double z_angle, double spee
 }
 
 Eigen::Vector3d VisionPng::los_angular_rate(const Eigen::Vector3d &previous_los,
-                                             const Eigen::Vector3d &current_los, double dt)
+        const Eigen::Vector3d &current_los, double dt)
 {
     if (dt <= 0.0 || previous_los.norm() < 1e-9 || current_los.norm() < 1e-9)
     {
@@ -64,8 +64,8 @@ Eigen::Vector3d VisionPng::los_angular_rate(const Eigen::Vector3d &previous_los,
 }
 
 Eigen::Vector3d VisionPng::rotate_direction(const Eigen::Vector3d &direction,
-                                             const Eigen::Vector3d &rate, double dt,
-                                             double max_rate)
+        const Eigen::Vector3d &rate, double dt,
+        double max_rate)
 {
     if (direction.norm() < 1e-9)
     {
@@ -83,7 +83,7 @@ Eigen::Vector3d VisionPng::rotate_direction(const Eigen::Vector3d &direction,
 }
 
 Eigen::Vector3d VisionPng::limit_elevation(const Eigen::Vector3d &direction,
-                                            double max_elevation)
+        double max_elevation)
 {
     if (direction.norm() < 1e-9)
     {
@@ -127,23 +127,27 @@ Eigen::Matrix3d VisionPng::camera_to_body(double lens_pitch_rad, bool image_roll
     return r_c2b;
 }
 
-VisionPng::VisionPng() : Node("vision_png_node")
+VisionPng::VisionPng(const rclcpp::NodeOptions &options) : Node("vision_png_node", options)
 {
-    // 参数声明与读取（默认值适配 640x480 相机，丢失记忆窗口按合成图像检测密度放宽）
-    n_png_ = declare_parameter<double>("N_png", 4.0);
-    los_filter_alpha_ = declare_parameter<double>("los_filter_alpha", 0.35);
-    max_los_rate_ = declare_parameter<double>("max_los_rate", 3.0);
-    max_direction_rate_ = declare_parameter<double>("max_direction_rate", 2.0);
-    speed_cmd_ = declare_parameter<double>("speed_cmd", 8.0);
-    d_gain_ = declare_parameter<double>("d_gain", 1.0);
-    k_fov_yaw_ = declare_parameter<double>("k_fov_yaw", 2.0);
+    // 参数声明与读取（默认值适配 640x480 相机）
+    n_png_ = declare_parameter<double>("N_png", 4.2);
+    los_filter_alpha_ = declare_parameter<double>("los_filter_alpha", 0.45);
+    max_los_rate_ = declare_parameter<double>("max_los_rate", 4.0);
+    max_direction_rate_ = declare_parameter<double>("max_direction_rate", 6.0);
+    speed_cmd_ = declare_parameter<double>("speed_cmd", 32.0);
+    d_gain_ = declare_parameter<double>("d_gain", 32.0);
+    k_fov_yaw_ = declare_parameter<double>("k_fov_yaw", 3.5);
     slowdown_angle_ = declare_parameter<double>("slowdown_angle", 0.8);
-    lost_prediction_horizon_ = declare_parameter<double>("lost_prediction_horizon", 0.75);
-    coast_thresh_ = declare_parameter<int>("coast_thresh", 120);
+    camera_pitch_deg_ = std::clamp(declare_parameter<double>("camera_pitch_deg", 41.0), 0.0, 90.0);
+    lead_gain_ = declare_parameter<double>("lead_gain", 10.0);
+    velocity_track_gain_ = declare_parameter<double>("velocity_track_gain", 3.8);
+    max_accel_ = declare_parameter<double>("max_accel", 38.0);
+    lost_prediction_horizon_ = declare_parameter<double>("lost_prediction_horizon", 0.45);
+    coast_thresh_ = declare_parameter<int>("coast_thresh", 45);
     acquire_v_angle_max_ = declare_parameter<double>("acquire_v_angle_max", 0.8);
     min_agl_m_ = declare_parameter<double>("min_agl_m", 0.5);
     search_return_radius_ = declare_parameter<double>("search_return_radius", 5.0);
-    lost_thresh_ = declare_parameter<int>("lost_thresh", 300);
+    lost_thresh_ = declare_parameter<int>("lost_thresh", 60);
     image_width_ = declare_parameter<int>("image_width", 640);
     image_height_ = declare_parameter<int>("image_height", 480);
     focal_length_ = declare_parameter<double>("focal_length", 172.27);
@@ -204,14 +208,15 @@ VisionPng::VisionPng() : Node("vision_png_node")
         hit_callback(*msg);
     });
 
-    // 拦截场景需要前视：实测标定本模型 pitch 0 = 水平前视、90 = 垂直向下
-    // （与文档标注相反，以 live 帧验证为准），进入待机即把镜头打到 0°。
+    // 高速大前倾拦截时将镜头适当上仰，抵消机身俯冲低头避免目标飞出画面上沿；
+    // 本模型关节角 0 = 水平前视、正值 = 沿机身轴向上仰（90 = 正对机头/推力轴）。
+    lens_pitch_rad_ = (90.0 + camera_pitch_deg_) * M_PI / 180.0;
     std_msgs::msg::Float64 pitch_cmd;
-    pitch_cmd.data = 0.0;
+    pitch_cmd.data = camera_pitch_deg_;
     pitch_cmd_pub_->publish(pitch_cmd);
 
     node_start_ = std::chrono::steady_clock::now();
-    control_timer_ = create_wall_timer(std::chrono::milliseconds(20),
+    control_timer_ = create_wall_timer(std::chrono::milliseconds(10),
                                        std::bind(&VisionPng::control_loop, this));
     RCLCPP_INFO(get_logger(),
                 "vision_png_node started | focal=%.1f img=%dx%d N=%.1f alpha=%.2f spd=%.1f standby=%.1f",
@@ -225,6 +230,9 @@ void VisionPng::reset()
     lost_frames_ = 0;
     lost_seconds_ = 0.0;
     last_detection_stamp_ns_ = 0;
+    prev_png_detect_stamp_ns_ = 0;
+    new_detection_ready_ = false;
+    detect_roll_ = detect_pitch_ = detect_yaw_ = 0.0;
     detect_x_ = detect_y_ = detect_h_ = 0;
     detect_w_ = -1;
     los_angle_v_ = los_angle_z_ = 0;
@@ -240,6 +248,7 @@ void VisionPng::reset()
     last_los_vec_ = Eigen::Vector3d::Constant(std::numeric_limits<double>::quiet_NaN());
     last_png_sample_ = 0;
     last_los_sample_us_ = 0;
+    pitch_warmup_ticks_ = 0;
 }
 
 void VisionPng::start_searching()
@@ -284,6 +293,9 @@ void VisionPng::on_detection(const RectMsg &msg)
         return;
     }
 
+    double frame_roll = roll_, frame_pitch = pitch_, frame_yaw = yaw_;
+    lookup_attitude(stamp_ns, frame_roll, frame_pitch, frame_yaw);
+
     // 获取几何门控：真实目标与本机高度相近，LOS 接近水平；亮色地板上的特征
     // 误检 LOS 陡峭向下（实验中 ~1.4-1.5 rad），直接按丢失帧处理，避免向地面俯冲。
     if (state_ == VpngState::SEARCHING || state_ == VpngState::TRACK_LOST)
@@ -291,7 +303,7 @@ void VisionPng::on_detection(const RectMsg &msg)
         const Eigen::Matrix3d r_c2b = camera_to_body(lens_pitch_rad_, image_roll_180_);
         double v_angle_tmp = 0, z_angle_tmp = 0;
         los_angles((msg.x + msg.width / 2.0) - cx_, (msg.y + msg.height / 2.0) - cy_,
-                   focal_length_, roll_, pitch_, yaw_, r_c2b, v_angle_tmp, z_angle_tmp);
+                   focal_length_, frame_roll, frame_pitch, frame_yaw, r_c2b, v_angle_tmp, z_angle_tmp);
         if (v_angle_tmp > acquire_v_angle_max_)
         {
             note_lost();
@@ -301,9 +313,16 @@ void VisionPng::on_detection(const RectMsg &msg)
 
     lost_frames_ = 0;
     lost_seconds_ = 0.0;
-    if (stamp_ns > 0)
+    if (stamp_ns == 0 || stamp_ns != last_detection_stamp_ns_)
     {
-        last_detection_stamp_ns_ = stamp_ns;
+        new_detection_ready_ = true;
+        detect_roll_ = frame_roll;
+        detect_pitch_ = frame_pitch;
+        detect_yaw_ = frame_yaw;
+        if (stamp_ns > 0)
+        {
+            last_detection_stamp_ns_ = stamp_ns;
+        }
     }
     if (state_ == VpngState::SEARCHING)
     {
@@ -343,14 +362,48 @@ void VisionPng::vehicle_attitude_callback(const VehicleAttitude &msg)
     roll_ = std::atan2(2 * (q0 * q1 + q2 * q3), 1 - 2 * (q1 * q1 + q2 * q2));
     pitch_ = std::asin(std::clamp(2 * (q0 * q2 - q3 * q1), -1.0, 1.0));
     yaw_ = std::atan2(2 * (q0 * q3 + q1 * q2), 1 - 2 * (q2 * q2 + q3 * q3));
+
+    const int64_t now_ns = this->now().nanoseconds();
+    if (now_ns > 0)
+    {
+        attitude_history_.push_back({static_cast<uint64_t>(now_ns), roll_, pitch_, yaw_});
+        while (attitude_history_.size() > 60)
+        {
+            attitude_history_.pop_front();
+        }
+    }
+}
+
+void VisionPng::lookup_attitude(uint64_t stamp_ns, double &roll, double &pitch, double &yaw) const
+{
+    roll = roll_;
+    pitch = pitch_;
+    yaw = yaw_;
+    if (stamp_ns == 0 || attitude_history_.empty())
+    {
+        return;
+    }
+    uint64_t best_diff = UINT64_MAX;
+    for (const auto &sample : attitude_history_)
+    {
+        const uint64_t diff = sample.stamp_ns > stamp_ns
+                              ? (sample.stamp_ns - stamp_ns)
+                              : (stamp_ns - sample.stamp_ns);
+        if (diff < best_diff)
+        {
+            best_diff = diff;
+            roll = sample.roll;
+            pitch = sample.pitch;
+            yaw = sample.yaw;
+        }
+    }
 }
 
 void VisionPng::pitch_state_callback(const std_msgs::msg::Float64 &msg)
 {
-    // pitch_state_deg 是关节角（0 = 水平前视，90 = 垂直向下，live 帧标定），
-    // 而 camera_to_body 的镜头俯仰 θ 采用文档约定（0 = 向下、90 = 前视），
-    // 两者互余：θ = 90° - 关节角。
-    lens_pitch_rad_ = (90.0 - msg.data) * M_PI / 180.0;
+    // 关节角 0 = 机体系正前 (+X)，正值绕 -Y 上仰朝向机头 (+Z)；
+    // camera_to_body(θ) 中 θ=90° 正前、90°+q 上仰 q，故 θ = 90° + 关节角。
+    lens_pitch_rad_ = (90.0 + msg.data) * M_PI / 180.0;
 }
 
 void VisionPng::hover_thrust_callback(const HoverThrustEstimate &msg)
@@ -391,8 +444,8 @@ void VisionPng::on_position(const VehicleLocalPosition &pos)
         position_ok_ = true;
     }
 
-    // 拦截中按 20Hz 节流跑 PNG 数学（用位置节拍 timestamp_sample 判节拍）
-    if (state_ == VpngState::INTERCEPT && pos.timestamp_sample != 0 &&
+    // 拦截中仅在收到新相机检测帧时跑 PNG 数学，避免旧像素配新姿态产生虚假 LOS 角速度
+    if (state_ == VpngState::INTERCEPT && new_detection_ready_ && pos.timestamp_sample != 0 &&
             (last_png_sample_ == 0 ||
              (pos.timestamp_sample > last_png_sample_ &&
               pos.timestamp_sample - last_png_sample_ >= k_png_interval_us)))
@@ -430,13 +483,19 @@ void VisionPng::tick()
             break;
     }
 
-    // Offboard 心跳照发；速度目标只在已解锁且处于 Offboard 时发布，
-    // 与键盘节点/参考工程的握手语义一致。
+    // Offboard 心跳照发；速度+加速度前馈在已解锁且处于 Offboard 时发布
     target_ = target;
-    publish_mode(false);
+    const bool use_accel = (state_ == VpngState::INTERCEPT &&
+                            (lost_frames_ == 0 || lost_seconds_ < 0.12) &&
+                            std::isfinite(target.acceleration[0]));
+    publish_mode(false, true, use_accel);
     if (status_.arming_state == status_.ARMING_STATE_ARMED &&
             status_.nav_state == status_.NAVIGATION_STATE_OFFBOARD)
     {
+        if (!use_accel)
+        {
+            target.acceleration.fill(unused);
+        }
         target.timestamp = status_.timestamp;
         trajectory_pub_->publish(target);
     }
@@ -447,18 +506,19 @@ void VisionPng::control_loop()
     tick();
 }
 
-void VisionPng::publish_mode(bool position)
+void VisionPng::publish_mode(bool position, bool velocity, bool acceleration)
 {
     OffboardControlMode msg{};
     msg.timestamp = status_.timestamp;
     msg.position = position;
-    msg.velocity = !position;
+    msg.velocity = velocity;
+    msg.acceleration = acceleration;
     mode_pub_->publish(msg);
 }
 
 void VisionPng::publish_setpoint(float vx, float vy, float vz, float yaw_rate)
 {
-    publish_mode(false);
+    publish_mode(false, true, false);
     TrajectorySetpoint msg{};
     msg.position.fill(unused);
     msg.velocity = {vx, vy, vz};
@@ -501,6 +561,14 @@ void VisionPng::publish_vehicle_command(uint16_t command, float param1, float pa
 
 void VisionPng::handle_takeoff()
 {
+    // 待命期间持续下发镜头目标上仰角，使云台关节在起飞前彻底收敛稳定，拦截中不再摆动
+    if (++pitch_warmup_ticks_ % 50 == 1)
+    {
+        std_msgs::msg::Float64 pitch_cmd;
+        pitch_cmd.data = camera_pitch_deg_;
+        pitch_cmd_pub_->publish(pitch_cmd);
+    }
+
     // 起飞延迟：等目标机先稳定飞行（场景要求目标先飞、拦截机后追）
     const double uptime = std::chrono::duration<double>(
                               std::chrono::steady_clock::now() - node_start_).count();
@@ -512,11 +580,11 @@ void VisionPng::handle_takeoff()
     // setpoint 流不断流，断流后 PX4 会置 offboard_control_signal_lost 并拒绝解锁
     ++takeoff_ticks_;
     publish_position_setpoint(0.0f, 0.0f, static_cast<float>(standby_altitude_));
-    if (takeoff_ticks_ < 15)
+    if (takeoff_ticks_ < 30)
     {
         return;
     }
-    if (takeoff_ticks_ % 25 == 0)
+    if (takeoff_ticks_ % 50 == 0)
     {
         // 分步持久请求：飞前检查有间歇性失败（仿真负载下 pre_flight_checks_pass
         // 闪断），由 PX4 自行把关——解锁指令在 Offboard 确认后每 0.5 s 重发，
@@ -554,7 +622,7 @@ void VisionPng::enter_searching()
     search_entry_x_ = local_x_;
     search_entry_y_ = local_y_;
     std_msgs::msg::Float64 pitch_cmd;
-    pitch_cmd.data = 0.0;  // 搜索与拦截都需要前视（0 = 水平，见构造函数标定注释）
+    pitch_cmd.data = camera_pitch_deg_;
     pitch_cmd_pub_->publish(pitch_cmd);
 }
 
@@ -596,28 +664,43 @@ void VisionPng::handle_intercept(TrajectorySetpoint &target)
         // 仅在有限时间窗内按最后 LOS 角速度外推；超过窗口只保持最后预测方向。
         const double prediction_time = std::clamp(lost_seconds_, 0.0, lost_prediction_horizon_);
         Eigen::Vector3d predicted = rotate_direction(last_valid_los_, filtered_los_rate_,
-                                                     prediction_time, max_los_rate_);
+                                    prediction_time, max_los_rate_);
         predicted = limit_elevation(predicted, M_PI / 4.0);
         const double coast_speed = std::sqrt(static_cast<double>(coast_vx_) * coast_vx_ +
                                              static_cast<double>(coast_vy_) * coast_vy_ +
                                              static_cast<double>(coast_vz_) * coast_vz_);
         const double coast_window_s = std::max(1e-3, coast_thresh_ / 60.0);
-        const double decay = 1.0 - 0.4 * std::clamp(lost_seconds_ / coast_window_s, 0.0, 1.0);
+        const double decay_elapsed = std::max(0.0, lost_seconds_ - 0.15);
+        const double decay = 1.0 - 0.4 * std::clamp(decay_elapsed / coast_window_s, 0.0, 1.0);
         Eigen::Vector3d command = predicted * (coast_speed * decay);
         if (local_z_ > -min_agl_m_)
         {
             command.z() = std::min(command.z(), -0.3);
         }
         target.velocity = {static_cast<float>(command.x()), static_cast<float>(command.y()),
-                           static_cast<float>(command.z())};
+                           static_cast<float>(command.z())
+                          };
         target.yawspeed = coast_yaw_;
+        if (lost_seconds_ < 0.12)
+        {
+            const Eigen::Vector3d vel(vel_vx_, vel_vy_, vel_vz_);
+            const double axial_acc = std::clamp(velocity_track_gain_ * (command - vel).dot(predicted),
+                                                0.0, max_accel_);
+            Eigen::Vector3d accel = axial_acc * predicted;
+            accel.z() = std::min(accel.z(), 6.0);
+            target.acceleration = {static_cast<float>(accel.x()),
+                                   static_cast<float>(accel.y()),
+                                   static_cast<float>(accel.z())
+                                  };
+        }
         return;
     }
 
-    // 光轴误差越大速度上限越低：先对准并保持目标，再逐渐加速拦截。
-    const double axis_error = std::atan2(std::hypot(ex_, ey_), focal_length_);
-    const double alignment = 1.0 - std::clamp(axis_error / std::max(0.1, slowdown_angle_),
-                                              0.0, 1.0);
+    // 偏航可消除水平像素误差 ex_，俯仰则与前飞加速度强耦合；降低 ey_ 权重避免大俯冲时误减速。
+    const double axis_error = std::atan2(std::hypot(ex_, 0.30 * ey_), focal_length_);
+    const double effective_error = std::max(0.0, axis_error - 0.18);
+    const double alignment = 1.0 - std::clamp(effective_error / std::max(0.1, slowdown_angle_),
+                             0.0, 1.0);
     constexpr double min_speed = 3.0;
     const double speed_limit = min_speed + (std::max(min_speed, speed_cmd_) - min_speed) * alignment;
     const double vel_total = std::sqrt(static_cast<double>(vel_vx_) * vel_vx_ +
@@ -636,6 +719,34 @@ void VisionPng::handle_intercept(TrajectorySetpoint &target)
     coast_yaw_ = static_cast<float>(d_yaw_);
     target.velocity = {coast_vx_, coast_vy_, coast_vz_};
     target.yawspeed = static_cast<float>(d_yaw_);
+
+    // 导弹三维真比例导引法向加速度前馈 + 轴向全速撞击加速度前馈
+    const Eigen::Vector3d vel(vel_vx_, vel_vy_, vel_vz_);
+    const double closing_speed = std::max(14.0, vel.dot(last_valid_los_));
+    Eigen::Vector3d a_pn = n_png_ * closing_speed *
+                           filtered_los_rate_.cross(last_valid_los_);
+    const double max_normal = 0.8 * max_accel_;
+    if (a_pn.norm() > max_normal && a_pn.norm() > 1e-9)
+    {
+        a_pn *= max_normal / a_pn.norm();
+    }
+    const Eigen::Vector3d v_error = command - vel;
+    const double axial_acc = std::clamp(velocity_track_gain_ * v_error.dot(last_valid_los_),
+                                        0.0, max_accel_);
+    Eigen::Vector3d accel = a_pn + axial_acc * last_valid_los_;
+    if (accel.norm() > max_accel_ && accel.norm() > 1e-9)
+    {
+        accel *= max_accel_ / accel.norm();
+    }
+    accel.z() = std::min(accel.z(), 6.0);
+    if (local_z_ > -min_agl_m_)
+    {
+        accel.z() = std::min(accel.z(), -5.0);
+    }
+    target.acceleration = {static_cast<float>(accel.x()),
+                           static_cast<float>(accel.y()),
+                           static_cast<float>(accel.z())
+                          };
 }
 
 void VisionPng::handle_track_lost(TrajectorySetpoint &target)
@@ -672,6 +783,7 @@ void VisionPng::handle_done(TrajectorySetpoint &target)
 
 void VisionPng::png_calculate(uint64_t sample_time_us)
 {
+    new_detection_ready_ = false;
     if (detect_w_ < 0)
     {
         return;  // 目标丢失时不污染最后的有效 LOS 与角速度
@@ -680,10 +792,10 @@ void VisionPng::png_calculate(uint64_t sample_time_us)
     ex_ = (detect_x_ + detect_w_ / 2.0) - cx_;
     ey_ = (detect_y_ + detect_h_ / 2.0) - cy_;
 
-    // 像素射线经相机、机体旋转到 NED，再归一化为三维 LOS 方向。
+    // 像素射线经相机、曝光时刻对应的机体姿态旋转到 NED，再归一化为三维 LOS 方向。
     const Eigen::Matrix3d r_c2b = camera_to_body(lens_pitch_rad_, image_roll_180_);
     const Eigen::Vector3d nt(ex_, ey_, focal_length_);
-    const Eigen::Vector3d nt_ned = body_to_ned(roll_, pitch_, yaw_) * r_c2b * nt;
+    const Eigen::Vector3d nt_ned = body_to_ned(detect_roll_, detect_pitch_, detect_yaw_) * r_c2b * nt;
 
     // 检测节点 60Hz 重复发布最近状态：LOS 与上一帧完全相同则跳过，只处理新画面。
     if (nt_ned == last_los_vec_ || nt_ned.norm() < 1e-9)
@@ -694,24 +806,34 @@ void VisionPng::png_calculate(uint64_t sample_time_us)
     const Eigen::Vector3d current_los = nt_ned.normalized();
 
     double current_v = 0.0, current_z = 0.0;
-    los_angles(ex_, ey_, focal_length_, roll_, pitch_, yaw_, r_c2b, current_v, current_z);
+    los_angles(ex_, ey_, focal_length_, detect_roll_, detect_pitch_, detect_yaw_, r_c2b, current_v, current_z);
     double diff_los_v = std::remainder(current_v - los_angle_v_, 2.0 * M_PI);
     double diff_los_z = std::remainder(current_z - los_angle_z_, 2.0 * M_PI);
 
     if (!png_initialized_)
     {
-        // 捕获时先采用直接追踪；后续只通过三维 PNG 旋转该方向。
+        // 捕获时先采用直接追踪；后续按视线旋转率叠加无漂移比例前置速度。
         desired_direction_ = limit_elevation(current_los, M_PI / 4.0);
         last_valid_los_ = current_los;
         filtered_los_rate_.setZero();
         last_los_sample_us_ = sample_time_us;
+        prev_png_detect_stamp_ns_ = last_detection_stamp_ns_;
         png_initialized_ = true;
         diff_los_v = diff_los_z = 0.0;
         RCLCPP_INFO(get_logger(), "PNG initialized: LOS v=%.3f z=%.3f", current_v, current_z);
     }
     else if (last_los_sample_us_ > 0 && sample_time_us > last_los_sample_us_)
     {
-        const double dt = static_cast<double>(sample_time_us - last_los_sample_us_) * 1e-6;
+        double dt = static_cast<double>(sample_time_us - last_los_sample_us_) * 1e-6;
+        if (last_detection_stamp_ns_ > prev_png_detect_stamp_ns_ && prev_png_detect_stamp_ns_ > 0)
+        {
+            const double frame_dt = static_cast<double>(
+                                        last_detection_stamp_ns_ - prev_png_detect_stamp_ns_) * 1e-9;
+            if (frame_dt >= 0.005 && frame_dt <= 0.5)
+            {
+                dt = frame_dt;
+            }
+        }
         if (dt > 0.5)
         {
             // 拦截状态下重新出现时，不把长时间中断累积成一次大旋转。
@@ -729,12 +851,20 @@ void VisionPng::png_calculate(uint64_t sample_time_us)
             }
             const double alpha = std::clamp(los_filter_alpha_, 0.0, 1.0);
             filtered_los_rate_ = alpha * measured_rate + (1.0 - alpha) * filtered_los_rate_;
-            desired_direction_ = rotate_direction(desired_direction_, n_png_ * filtered_los_rate_,
-                                                  dt, max_direction_rate_);
-            desired_direction_ = limit_elevation(desired_direction_, M_PI / 4.0);
+
+            // 以当前 LOS 为基准叠加视线旋转比例前置速度，既避免方向积分漂移，又抑制爬升超调
+            Eigen::Vector3d v_lead = lead_gain_ * filtered_los_rate_.cross(current_los);
+            const double lead_norm = v_lead.norm();
+            if (lead_norm > 12.0)
+            {
+                v_lead *= 12.0 / lead_norm;
+            }
+            const Eigen::Vector3d collision_vel = speed_cmd_ * current_los + v_lead;
+            desired_direction_ = limit_elevation(collision_vel.normalized(), M_PI / 4.0);
         }
         last_valid_los_ = current_los;
         last_los_sample_us_ = sample_time_us;
+        prev_png_detect_stamp_ns_ = last_detection_stamp_ns_;
     }
 
     los_angle_v_ = current_v;
@@ -745,7 +875,7 @@ void VisionPng::png_calculate(uint64_t sample_time_us)
 
     // 角度误差负责把目标拉回光轴，惯性系 LOS 角速度前馈负责跟随运动目标。
     const double yaw_error = std::atan2(ex_, focal_length_);
-    d_yaw_ = std::clamp(k_fov_yaw_ * yaw_error + filtered_los_rate_.z(), -1.0, 1.0);
+    d_yaw_ = std::clamp(k_fov_yaw_ * yaw_error + filtered_los_rate_.z(), -2.5, 2.5);
 
     // 调试数据发布（仅记录与画图，acc_normal/vel_normal 暂不参与）。
     const Eigen::Vector3d vel(vel_vx_, vel_vy_, vel_vz_);

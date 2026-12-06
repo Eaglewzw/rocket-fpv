@@ -64,7 +64,7 @@ def main():
                         help="Use camera PNG or position-based PNG from Gazebo ground truth")
     parser.add_argument("--headless", action="store_true",
                         help="Run server-only with hardware EGL camera rendering")
-    parser.add_argument("--success-radius", type=float, default=1.0,
+    parser.add_argument("--success-radius", type=float, default=0.5,
                         help="Ground-truth distance in metres that counts as an intercept")
     parser.add_argument("--timeout", type=float, default=240.0,
                         help="Monitor timeout in seconds")
@@ -105,12 +105,14 @@ def run_session(args, gui):
     # 拦截机：Offboard 专用参数 + 放宽 Offboard 信号丢失窗口（检测/跟踪的 GPU
     # 突发会让 lockstep 时钟抖动，setpoint 流出现空档）。
     airframe = run / "etc/init.d-posix/airframes/4902_gz_rocket_fpv"
-    tilt_limit = 45 if args.guidance == "ground-truth" else 30
+    tilt_limit = 70 if args.guidance == "ground-truth" else 60
     with airframe.open("a") as config:
         config.write("\nparam set-default COM_DISARM_PRFLT -1\nparam set-default COM_DISARM_LAND -1\n")
+        config.write("param set-default FD_FAIL_R 0\nparam set-default FD_FAIL_P 0\n")
         config.write(f"param set-default MPC_TILTMAX_AIR {tilt_limit}\nparam set-default COM_OF_LOSS_T 3.0\n")
-        if args.guidance == "ground-truth":
-            config.write("param set-default MPC_XY_VEL_MAX 12\n")
+        config.write("param set-default MPC_XY_VEL_MAX 35.0\nparam set-default MPC_Z_VEL_MAX_UP 20.0\n")
+        config.write("param set-default MPC_Z_VEL_MAX_DN 8.0\nparam set-default MPC_XY_VEL_P_ACC 4.5\n")
+        config.write("param set-default MPC_Z_VEL_P_ACC 4.5\nparam set-default MPC_Z_VEL_I_ACC 2.0\n")
     # 目标机：脚本驱动的靶机，跳过完整解锁自检（双机仿真下 EKF 偶发姿态一致性
     # 告警会永久卡住解锁）；无 RC；全量 DDS 话题集（否则 vehicle_status_v1 与
     # vehicle_local_position 不发布）。这些参数用 PX4_* 环境变量设置不生效，
@@ -189,6 +191,7 @@ def run_session(args, gui):
                    launch("camera", [camera]),
                    *([] if args.no_detect or args.guidance == "ground-truth" else
                      [launch("vision_detect", [detect, "--ros-args", "-p", "target_confidence:=0.35",
+                                                        "-p", "enable_tracking:=false",
                                                         "-p", "process_every_nth_frame:=1"])]),
                    launch("guidance", [guidance]),
                    launch("target_sim", [target_sim, "--ros-args",

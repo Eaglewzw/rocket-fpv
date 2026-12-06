@@ -10,6 +10,7 @@ import json
 import math
 from pathlib import Path
 import sys
+import threading
 
 from gz.msgs10.pose_v_pb2 import Pose_V
 from gz.transport13 import Node as GzNode
@@ -21,17 +22,19 @@ from std_msgs.msg import Bool
 
 INTERCEPTOR_MODEL = "rocket_fpv"
 TARGET_MODEL = "target_drone"
-HIT_RADIUS = 0.8
+DEFAULT_HIT_RADIUS = 0.5
 
 
 class Monitor(Node):
     def __init__(self, run_dir, success_radius, timeout_s):
         super().__init__("distance_monitor")
         self.success_radius = success_radius
+        self.hit_radius = min(DEFAULT_HIT_RADIUS, success_radius)
         self.timeout_s = timeout_s
         self.run_dir = Path(run_dir)
         self.csv_path = self.run_dir / "distance.csv"
         self.start = self.now()
+        self.pose_lock = threading.Lock()
         self.self_pose = self.target_pose = None
         self.min_dist = None
         self.hit = False
@@ -51,21 +54,41 @@ class Monitor(Node):
         self.img_count += 1
 
     def on_pose(self, msg):
+        self_p = target_p = None
         for pose in msg.pose:
             if pose.name == INTERCEPTOR_MODEL:
-                self.self_pose = pose.position
+                self_p = pose.position
             elif pose.name == TARGET_MODEL:
-                self.target_pose = pose.position
+                target_p = pose.position
+        with self.pose_lock:
+            if self_p is not None:
+                self.self_pose = self_p
+            if target_p is not None:
+                self.target_pose = target_p
+            if self.self_pose is not None and self.target_pose is not None:
+                delta = (self.self_pose.x - self.target_pose.x,
+                         self.self_pose.y - self.target_pose.y,
+                         self.self_pose.z - self.target_pose.z)
+                dist = math.sqrt(sum(d * d for d in delta))
+                if self.min_dist is None or dist < self.min_dist:
+                    self.min_dist = dist
+                if not self.hit and dist <= self.hit_radius:
+                    self.hit = True
+                    self.hit_dist = dist
 
-    def distance(self):
-        if self.self_pose is None or self.target_pose is None:
-            return None
-        delta = (self.self_pose.x - self.target_pose.x,
-                 self.self_pose.y - self.target_pose.y,
-                 self.self_pose.z - self.target_pose.z)
-        return math.sqrt(sum(d * d for d in delta))
+    def snapshot(self):
+        with self.pose_lock:
+            if self.self_pose is None or self.target_pose is None:
+                return None, None, None, self.min_dist, self.hit, self.hit_dist
+            delta = (self.self_pose.x - self.target_pose.x,
+                     self.self_pose.y - self.target_pose.y,
+                     self.self_pose.z - self.target_pose.z)
+            dist = math.sqrt(sum(d * d for d in delta))
+            return dist, self.self_pose, self.target_pose, self.min_dist, self.hit, self.hit_dist
 
     def run(self):
+        hit_published = False
+        hit_time = None
         with self.csv_path.open("w", newline="") as out:
             writer = csv.writer(out)
             writer.writerow(("time_s", "dist_m", "self_x", "self_y", "self_z",
@@ -75,34 +98,33 @@ class Monitor(Node):
             img_before = 0
             verdict = None
             while True:
-                rclpy.spin_once(self, timeout_sec=0.02)
+                rclpy.spin_once(self, timeout_sec=0.004)
                 t = self.now() - self.start
-                dist = self.distance()
+                dist, sp, tp, min_dist, hit, hit_dist = self.snapshot()
 
                 if t - img_mark >= 10.0:
                     rate = (self.img_count - img_before) / (t - img_mark)
                     print(f"t={t:5.1f}s dist={dist if dist is None else f'{dist:.2f}'} "
-                          f"min={self.min_dist if self.min_dist is None else f'{self.min_dist:.2f}'} "
+                          f"min={min_dist if min_dist is None else f'{min_dist:.2f}'} "
                           f"img={rate:.1f}Hz", flush=True)
                     img_mark = t
                     img_before = self.img_count
 
                 if dist is not None:
-                    if self.min_dist is None or dist < self.min_dist:
-                        self.min_dist = dist
-                    if t - last_row >= 0.2:
-                        sp, tp = self.self_pose, self.target_pose
-                        writer.writerow((f"{t:.2f}", f"{dist:.3f}",
+                    row_interval = 0.02 if dist < 3.0 else 0.2
+                    if t - last_row >= row_interval:
+                        writer.writerow((f"{t:.3f}", f"{dist:.3f}",
                                          f"{sp.x:.3f}", f"{sp.y:.3f}", f"{sp.z:.3f}",
                                          f"{tp.x:.3f}", f"{tp.y:.3f}", f"{tp.z:.3f}"))
                         last_row = t
-                    if not self.hit and dist <= HIT_RADIUS:
-                        self.hit = True
-                        self.hit_dist = dist
-                        self.hit_pub.publish(Bool(data=True))
-                        print(f"Hit at t={t:.1f}s, dist={dist:.3f} m", flush=True)
+                    if (hit or (min_dist is not None and min_dist <= self.success_radius)) and hit_time is None:
+                        hit_time = t
 
-                if self.hit or (dist is not None and dist <= self.success_radius):
+                if hit_time is not None and t - hit_time >= 0.12:
+                    if not hit_published:
+                        hit_published = True
+                        self.hit_pub.publish(Bool(data=True))
+                        print(f"Hit at t={hit_time:.1f}s, min_dist={self.min_dist:.3f} m", flush=True)
                     verdict = True
                     break
                 if t >= self.timeout_s:

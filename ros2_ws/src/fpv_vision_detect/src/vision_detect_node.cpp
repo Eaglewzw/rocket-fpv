@@ -151,6 +151,10 @@ void VisionDetectNode::uav_detect_result_loop()
             pub_uav_result_rect.y = uav_result_rect_.y;
             pub_uav_result_rect.width = uav_result_rect_.width;
             pub_uav_result_rect.height = uav_result_rect_.height;
+            if (uav_result_rect_.width >= 0 && last_result_stamp_.nanoseconds() > 0)
+            {
+                pub_uav_result_rect.header.stamp = last_result_stamp_;
+            }
         }
 
         // 降低日志频率，避免刷屏
@@ -181,6 +185,7 @@ void VisionDetectNode::image_callback(const sensor_msgs::msg::Image::SharedPtr m
 
     FrameSlot slot;
     slot.frame = cv_ptr->image;
+    slot.stamp = this->now() - rclcpp::Duration(0, 8000000);
     if (!enable_tracking_ && yolo_detector_)
     {
         // prepare() 不触碰 ORT 会话，线程安全
@@ -213,11 +218,11 @@ void VisionDetectNode::processing_loop()
             slot = latest_;
             has_new_frame_ = false;
         }
-        process_frame(slot.frame, slot.prepared);
+        process_frame(slot.frame, slot.prepared, slot.stamp);
     }
 }
 
-void VisionDetectNode::process_frame(cv::Mat frame, const PreparedInput &prepared)
+void VisionDetectNode::process_frame(cv::Mat frame, const PreparedInput &prepared, const rclcpp::Time &frame_stamp)
 {
     // 隔帧处理：处理能力不足时按参数降帧（结果发布线程仍按 60 Hz 重复最近状态）
     if (process_every_nth_frame_ > 1)
@@ -256,8 +261,8 @@ void VisionDetectNode::process_frame(cv::Mat frame, const PreparedInput &prepare
     {
         // 已预处理的直接推理（GPU），与回调线程的下一帧预处理并行
         std::vector<Detection> results = prepared.blob.empty()
-                                          ? yolo_detector_->detect(frame)
-                                          : yolo_detector_->detect_prepared(prepared);
+                                         ? yolo_detector_->detect(frame)
+                                         : yolo_detector_->detect_prepared(prepared);
 
         // 寻找最佳目标 (置信度最高)，best_score 为函数级变量供调试信息引用
         cv::Rect best_rect;
@@ -278,11 +283,9 @@ void VisionDetectNode::process_frame(cv::Mat frame, const PreparedInput &prepare
         {
             cv::Rect safe_rect = best_rect & cv::Rect(0, 0, frame.cols, frame.rows);
 
-            // 检查框的有效性
-            // 尺寸合理性过滤：本相机焦距下 6 px 以下不可辨，250 px 以上
-            // 必然是把背景特征框进来的误检，会污染 LightTrack 初始化。
+            // 检查框的有效性：放宽近距末段大目标框上限（<=520x420），避免撞击前 1 m 内被误滤除
             if (safe_rect.width > 0 && safe_rect.height > 0 && safe_rect.area() >= 10 &&
-                    safe_rect.width <= 250 && safe_rect.height <= 250)
+                    safe_rect.width <= 520 && safe_rect.height <= 420)
             {
                 if (!tracking_active)
                 {
@@ -344,18 +347,32 @@ void VisionDetectNode::process_frame(cv::Mat frame, const PreparedInput &prepare
     }
 
     // ===========================
-    // 5. 结果更新（发布线程读取）
+    // 5. 结果更新（立即发布并同步给 60Hz 心跳线程）
     // ===========================
+    fpv_msgs::msg::RectMsg immediate_msg;
+    immediate_msg.depth = 0;
     if (target_found)
     {
         std::lock_guard<std::mutex> lock(result_mutex_);
         uav_result_rect_ = result_rect;
+        last_result_stamp_ = frame_stamp;
+        immediate_msg.header.stamp = frame_stamp;
+        immediate_msg.x = result_rect.x;
+        immediate_msg.y = result_rect.y;
+        immediate_msg.width = result_rect.width;
+        immediate_msg.height = result_rect.height;
     }
     else
     {
         std::lock_guard<std::mutex> lock(result_mutex_);
         uav_result_rect_ = cv::Rect(-1, -1, -1, -1);
+        immediate_msg.header.stamp = this->now();
+        immediate_msg.x = -1;
+        immediate_msg.y = -1;
+        immediate_msg.width = -1;
+        immediate_msg.height = -1;
     }
+    uav_detect_result_publisher_->publish(immediate_msg);
 
     // ===========================
     // 5.5 滚动帧率 + 调试话题发布
@@ -384,7 +401,7 @@ void VisionDetectNode::process_frame(cv::Mat frame, const PreparedInput &prepare
         oss << "status=" << (status_text.empty() ? "Scanning" : status_text)
             << " box=[" << (target_found
                             ? std::to_string(result_rect.x) + "," + std::to_string(result_rect.y) + ","
-                              + std::to_string(result_rect.width) + "," + std::to_string(result_rect.height)
+                            + std::to_string(result_rect.width) + "," + std::to_string(result_rect.height)
                             : std::string("-1,-1,-1,-1"))
             << "] score=" << best_score
             << " yolo_inf_ms=" << (yolo_detector_ ? yolo_detector_->lastInferenceMs() : 0.0)

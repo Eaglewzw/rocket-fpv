@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <deque>
 #include <Eigen/Core>
 #include <fpv_msgs/msg/data_msg.hpp>
 #include <fpv_msgs/msg/rect_msg.hpp>
@@ -52,7 +53,7 @@ public:
     static Eigen::Vector3d limit_elevation(const Eigen::Vector3d &direction,
                                            double max_elevation);
 
-    VisionPng();
+    explicit VisionPng(const rclcpp::NodeOptions &options = rclcpp::NodeOptions());
 
     // 检测回调主体（公开便于 gtest 直接调用）
     void on_detection(const fpv_msgs::msg::RectMsg &msg);
@@ -87,11 +88,12 @@ private:
     void handle_intercept(px4_msgs::msg::TrajectorySetpoint &target);
     void handle_track_lost(px4_msgs::msg::TrajectorySetpoint &target);
     void handle_done(px4_msgs::msg::TrajectorySetpoint &target);
-    void publish_mode(bool position);
+    void publish_mode(bool position, bool velocity = false, bool acceleration = false);
     void publish_setpoint(float vx, float vy, float vz, float yaw_rate);
     void publish_position_setpoint(float x, float y, float z);
     void publish_vehicle_command(uint16_t command, float param1 = 0.0f, float param2 = 0.0f);
     void png_calculate(uint64_t sample_time_us);
+    void lookup_attitude(uint64_t stamp_ns, double &roll, double &pitch, double &yaw) const;
     void enter_searching();
 
     void camera_info_callback(const sensor_msgs::msg::CameraInfo &msg);
@@ -102,22 +104,24 @@ private:
     void hit_callback(const std_msgs::msg::Bool &msg);
 
     // ---- 参数 ----
-    double n_png_{4.0};             // 三维比例导引系数
-    double los_filter_alpha_{0.35}; // LOS 角速度低通系数，越大越跟手、噪声也越多
-    double max_los_rate_{3.0};      // 参与滤波的 LOS 角速度上限 rad/s
-    double max_direction_rate_{2.0};// 期望速度方向变化率上限 rad/s
-    double speed_cmd_{5.0};         // 对准时期望拦截速度上限 m/s
-    double d_gain_{1.0};            // 速度递增增益 m/s
-    double k_fov_yaw_{2.0};         // FOV 角度误差偏航反馈增益 s^-1
-    double slowdown_angle_{0.5};    // 开始明显减速对准的光轴误差 rad
-    double lost_prediction_horizon_{0.75}; // 丢失后 LOS 外推的最大时长 s
-    int coast_thresh_{120};         // 短丢失预测窗口，按检测发布计数
-    double acquire_v_angle_max_{0.6};  // 获取门控：LOS 仰角陡峭向下（>0.6 rad）的检测视为
-    // 地面特征误检，直接忽略——真实目标与本机高度相近，
-    // LOS 接近水平
+    double n_png_{4.2};             // 三维比例导引系数
+    double los_filter_alpha_{0.45}; // LOS 角速度低通系数
+    double max_los_rate_{4.0};      // 参与滤波的 LOS 角速度上限 rad/s
+    double max_direction_rate_{6.0};// 期望速度方向变化率上限 rad/s
+    double speed_cmd_{32.0};        // 对准时期望拦截速度上限 m/s
+    double d_gain_{32.0};           // 速度递增增益 m/s
+    double k_fov_yaw_{3.5};         // FOV 角度误差偏航反馈增益 s^-1
+    double slowdown_angle_{0.8};    // 开始明显减速对准的光轴误差 rad
+    double camera_pitch_deg_{41.0}; // 高速前飞时的相机上仰角（度，0=机体系正前）
+    double lead_gain_{10.0};        // 视线角速度前置速度增益 m
+    double velocity_track_gain_{3.8}; // 导弹轴向加速前馈增益 s^-1
+    double max_accel_{38.0};        // 导弹模式最大前馈加速度 m/s^2
+    double lost_prediction_horizon_{0.45}; // 丢失后 LOS 外推的最大时长 s
+    int coast_thresh_{45};          // 短丢失预测窗口，按检测发布计数
+    double acquire_v_angle_max_{0.8};  // 获取门控：LOS 仰角陡峭向下的地面误检直接忽略
     double min_agl_m_{0.5};            // 追击高度下限（米）：低于此高度强制不再下降
     double search_return_radius_{5.0}; // 丢失后离出生点超过该距离则自主返航搜索
-    int lost_thresh_{300};   // 丢失帧数达到该值转 TRACK_LOST
+    int lost_thresh_{60};   // 丢失帧数达到该值转 TRACK_LOST
     int image_width_{640};
     int image_height_{480};
     double focal_length_{172.27};
@@ -140,12 +144,24 @@ private:
     float vel_vx_{}, vel_vy_{}, vel_vz_{};  // NED 速度（位置节拍缓存，供速度指令与调试）
     float local_z_{};                       // NED 高度（起飞判定用）
 
+    struct AttitudeSample
+    {
+        uint64_t stamp_ns{};
+        double roll{};
+        double pitch{};
+        double yaw{};
+    };
+    std::deque<AttitudeSample> attitude_history_;
+
     // ---- 检测缓存 ----
     int detect_x_{}, detect_y_{}, detect_h_{};
     int detect_w_{-1};  // <0 = 目标丢失
     int lost_frames_{};
     double lost_seconds_{};
     uint64_t last_detection_stamp_ns_{};
+    uint64_t prev_png_detect_stamp_ns_{};
+    bool new_detection_ready_{};
+    double detect_roll_{}, detect_pitch_{}, detect_yaw_{};
 
     // ---- PNG 导引状态 ----
     double los_angle_v_{}, los_angle_z_{};  // 仅用于几何门控与调试输出
@@ -160,6 +176,7 @@ private:
     Eigen::Vector3d last_los_vec_{0.0, 0.0, 0.0};  // 上一帧 NED LOS 向量，用于重复帧检测
     uint64_t last_png_sample_{};
     uint64_t last_los_sample_us_{};
+    int pitch_warmup_ticks_{};
 
     // ---- 搜索推进状态 ----
     double search_h0_{};                  // 进入 SEARCHING 时的机头航向（NED rad）

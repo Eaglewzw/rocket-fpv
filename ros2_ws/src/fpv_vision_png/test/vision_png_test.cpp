@@ -41,10 +41,10 @@ fpv_msgs::msg::RectMsg lost()
     return msg;
 }
 
-// 测试默认条件（水平姿态、yaw=0、θ=90° 前视）下某像素误差对应的 NED LOS 单位向量
-Eigen::Vector3d los_unit_for(double ex, double ey, double focal = 172.27)
+// 测试默认条件（水平姿态、yaw=0、默认相机上仰 41°）下某像素误差对应的 NED LOS 单位向量
+Eigen::Vector3d los_unit_for(double ex, double ey, double focal = 172.27, double camera_pitch_deg = 41.0)
 {
-    const Eigen::Matrix3d r_c2b = VisionPng::camera_to_body(M_PI / 2, false);
+    const Eigen::Matrix3d r_c2b = VisionPng::camera_to_body((90.0 + camera_pitch_deg) * M_PI / 180.0, false);
     Eigen::Vector3d ray = r_c2b * Eigen::Vector3d(ex, ey, focal);
     return ray.normalized();
 }
@@ -60,6 +60,13 @@ TEST(VisionPngLosAngles, ForwardCameraMapsPixelErrorToAzimuth)
              1, 0, 0,
              0, 1, 0;
     EXPECT_TRUE(r_c2b.isApprox(expected, 1e-12));
+
+    // 镜头上仰 40°（θ=130°）：光轴应指向机体前上方（FRD +X、-Z）
+    const Eigen::Matrix3d r_uptilt = VisionPng::camera_to_body((90.0 + 40.0) * M_PI / 180.0, false);
+    const Eigen::Vector3d optical_axis = r_uptilt * Eigen::Vector3d(0, 0, 1);
+    EXPECT_NEAR(optical_axis.x(), std::cos(40.0 * M_PI / 180.0), 1e-12);
+    EXPECT_NEAR(optical_axis.y(), 0.0, 1e-12);
+    EXPECT_NEAR(optical_axis.z(), -std::sin(40.0 * M_PI / 180.0), 1e-12);
 
     // 机头指北（rpy 全 0）：目标在图像右半宽处 → 仰角 0，方位角 atan2(172.27, 320)
     double v_angle = 0, z_angle = 0;
@@ -206,11 +213,15 @@ TEST(VisionPngStateMachine, InitialAcquisitionFliesDirectlyAlongLos)
                               png.last_target().velocity[2]);
     ASSERT_GT(cmd.norm(), 0.5);
     EXPECT_GT(cmd.normalized().dot(los), 0.999);
-    // 物理性质二：速度在 [最低速, speed_cmd] 区间
+    // 物理性质二：速度在 [最低速, speed_cmd] 区间，且产生正向加速前馈
     EXPECT_GE(cmd.norm(), 1.9);
-    EXPECT_LE(cmd.norm(), 8.0 + 1e-3);
-    // 物理性质三：偏航限幅 ±1 rad/s，小偏轴误差给出小偏航
-    EXPECT_LE(std::abs(png.last_target().yawspeed), 1.0);
+    EXPECT_LE(cmd.norm(), 32.0 + 1e-3);
+    const Eigen::Vector3d acc(png.last_target().acceleration[0], png.last_target().acceleration[1],
+                              png.last_target().acceleration[2]);
+    EXPECT_TRUE(acc.allFinite());
+    EXPECT_GT(acc.norm(), 1.0);
+    // 物理性质三：偏航限幅 ±2.5 rad/s，小偏轴误差给出正右偏航
+    EXPECT_LE(std::abs(png.last_target().yawspeed), 2.5);
     EXPECT_GT(png.last_target().yawspeed, 0.0);  // 目标在图像右侧 → 右偏航为正
 }
 
@@ -234,6 +245,31 @@ TEST(VisionPngStateMachine, StaticLosDoesNotDrift)
     const Eigen::Vector3d last(png.last_target().velocity[0], png.last_target().velocity[1],
                                png.last_target().velocity[2]);
     EXPECT_GT(first.normalized().dot(last.normalized()), 0.999);
+}
+
+TEST(VisionPngStateMachine, RepeatedFrameStampIgnoresStalePixelUpdates)
+{
+    VisionPng png;
+    png.start_searching();
+
+    fpv_msgs::msg::RectMsg frame1 = box_at_center(20, -10);
+    frame1.header.stamp.sec = 10;
+    frame1.header.stamp.nanosec = 100000000;
+    png.on_detection(frame1);
+    png.on_position(make_position(-2.5, 100000));
+    png.tick();
+    const Eigen::Vector3d first(png.last_target().velocity[0], png.last_target().velocity[1],
+                                png.last_target().velocity[2]);
+
+    for (int i = 0; i < 10; ++i)
+    {
+        png.on_detection(frame1);
+        png.on_position(make_position(-2.5, 150000 + 50000 * i));
+        png.tick();
+    }
+    const Eigen::Vector3d after(png.last_target().velocity[0], png.last_target().velocity[1],
+                                png.last_target().velocity[2]);
+    EXPECT_TRUE(first.normalized().isApprox(after.normalized(), 1e-6));
 }
 
 TEST(VisionPngStateMachine, ShortLossPredictsAndDecaysSpeed)
@@ -278,8 +314,8 @@ TEST(VisionPngStateMachine, LongLostEntersTrackLostThenReacquireResets)
     png.on_position(make_position(-2.5, 100000));
     png.tick();
 
-    // 连续 300 帧丢失（lost_thresh 默认 300）→ TRACK_LOST：减速追击而非悬停
-    for (int i = 0; i < 300; ++i)
+    // 连续 60 帧丢失（lost_thresh 默认 60）→ TRACK_LOST：减速追击而非悬停
+    for (int i = 0; i < 60; ++i)
     {
         png.on_detection(lost());
     }
@@ -289,7 +325,7 @@ TEST(VisionPngStateMachine, LongLostEntersTrackLostThenReacquireResets)
     const Eigen::Vector3d chase(png.last_target().velocity[0], png.last_target().velocity[1],
                                 png.last_target().velocity[2]);
     EXPECT_GT(chase.norm(), 0.05);   // 沿最后速度方向减速续飞
-    EXPECT_LT(chase.norm(), 5.0);
+    EXPECT_LT(chase.norm(), 25.0);
     // 高度保护：本机已在待机高度，垂直分量收敛为 0（水平追击保留）
     EXPECT_NEAR(png.last_target().velocity[2], 0.0, 1e-4);
 
@@ -315,8 +351,8 @@ TEST(VisionPngStateMachine, SteepLosKeepsElevationWithin45Degrees)
     png.on_position(make_position(-2.5, 100000));
     png.tick();
 
-    // INTERCEPT 中检测框移到画面底部（LOS 陡峭向下）：垂直分量被限制在 ±sin45°
-    png.on_detection(box_at_center(20, 200));
+    // INTERCEPT 中检测框移到画面顶部（LOS 陡峭向上）：垂直分量被限制在 ±sin45°
+    png.on_detection(box_at_center(20, -230));
     png.on_position(make_position(-2.5, 150000));
     png.tick();
     const Eigen::Vector3d cmd(png.last_target().velocity[0], png.last_target().velocity[1],
@@ -359,10 +395,10 @@ TEST(VisionPngStateMachine, SpeedSchedulesDownWhenTargetFarOffAxis)
 
 TEST(VisionPngStateMachine, SearchGateRejectsSteepDownDetection)
 {
-    VisionPng png;
+    VisionPng png(rclcpp::NodeOptions().append_parameter_override("camera_pitch_deg", 0.0));
     png.start_searching();
     png.on_position(make_position(-2.5, 50000));
-    // 画面底部的陡峭向下检测（LOS 仰角 ~0.9 rad > 门控 0.8）视为地面误检
+    // 水平前视时画面底部的陡峭向下检测（LOS 仰角 ~0.9 rad > 门控 0.8）视为地面误检
     png.on_detection(box_at_center(0, 230));
     EXPECT_EQ(png.state(), VpngState::SEARCHING);
     // 门控不计为有效捕获：随后水平框仍能正常进入 INTERCEPT

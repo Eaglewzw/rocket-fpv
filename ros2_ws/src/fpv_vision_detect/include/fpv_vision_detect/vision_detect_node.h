@@ -38,7 +38,7 @@ private:
     void processing_loop();
 
     // 单帧检测管线（YOLO/跟踪/结果更新/调试发布/显示）；prepared 为空时走串行 detect()
-    void process_frame(cv::Mat frame, const PreparedInput &prepared);
+    void process_frame(cv::Mat frame, const PreparedInput &prepared, const rclcpp::Time &frame_stamp);
 
     // 60Hz 结果发布线程：无新帧也重复发布最近状态
     void uav_detect_result_loop();
@@ -75,6 +75,7 @@ private:
     {
         cv::Mat frame;
         PreparedInput prepared;
+        rclcpp::Time stamp{0, 0, RCL_ROS_TIME};
     };
     std::thread processing_thread_;
     std::condition_variable frame_cv_;
@@ -100,4 +101,5 @@ private:
     std::atomic<bool> result_thread_running_{true};
     std::mutex result_mutex_;
     cv::Rect uav_result_rect_{-1, -1, -1, -1};
+    rclcpp::Time last_result_stamp_{0, 0, RCL_ROS_TIME};
 };

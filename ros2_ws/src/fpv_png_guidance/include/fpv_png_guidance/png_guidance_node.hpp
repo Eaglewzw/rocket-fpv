@@ -38,8 +38,10 @@ private:
     void OnHit(const std_msgs::msg::Bool &msg);
     void ControlLoop();
     bool Ready() const;
-    void PublishMode(bool position);
+    void PublishMode(bool position, bool velocity, bool acceleration);
     void PublishTrajectory(const Eigen::Vector3d &velocity_ned, double yaw_rate);
+    void PublishMissileSetpoint(const Eigen::Vector3d &velocity_ned,
+                                const Eigen::Vector3d &acceleration_ned, double yaw_rate);
     void PublishPosition(double x, double y, double z);
     void PublishVehicleCommand(uint16_t command, float param1 = 0.0f, float param2 = 0.0f);
 
@@ -56,10 +58,14 @@ private:
     gz::transport::Node transport_;
     std::mutex pose_mutex_;
     Eigen::Vector3d self_position_ned_{Eigen::Vector3d::Zero()};
+    Eigen::Vector3d prev_self_position_ned_{Eigen::Vector3d::Zero()};
+    Eigen::Vector3d gt_self_velocity_ned_{Eigen::Vector3d::Zero()};
     Eigen::Vector3d target_position_ned_{Eigen::Vector3d::Zero()};
     double pose_stamp_s_{0.0};
+    double prev_pose_stamp_s_{0.0};
     double last_pose_stamp_s_{0.0};
     bool have_pose_{false};
+    bool have_gt_velocity_{false};
     bool logged_pose_{false};
     PngOutput last_output_;
 

@@ -12,14 +12,14 @@ PngGuidanceNode::PngGuidanceNode() : Node("png_guidance_node")
     PngConfig config;
     config.navigation_constant = declare_parameter<double>("navigation_constant", 4.0);
     config.filter_alpha = declare_parameter<double>("filter_alpha", 0.35);
-    config.max_los_rate = declare_parameter<double>("max_los_rate", 4.0);
-    config.max_direction_rate = declare_parameter<double>("max_direction_rate", 3.0);
-    config.min_speed = declare_parameter<double>("min_speed", 6.0);
-    config.max_speed = declare_parameter<double>("max_speed", 12.0);
-    config.speed_gain = declare_parameter<double>("speed_gain", 2.0);
-    config.slowdown_angle = declare_parameter<double>("slowdown_angle", 0.8);
-    config.range_speed_gain = declare_parameter<double>("range_speed_gain", 1.8);
-    config.terminal_speed = declare_parameter<double>("terminal_speed", 1.0);
+    config.max_los_rate = declare_parameter<double>("max_los_rate", 5.0);
+    config.max_direction_rate = declare_parameter<double>("max_direction_rate", 6.0);
+    config.min_speed = declare_parameter<double>("min_speed", 12.0);
+    config.max_speed = declare_parameter<double>("max_speed", 32.0);
+    config.speed_gain = declare_parameter<double>("speed_gain", 32.0);
+    config.slowdown_angle = declare_parameter<double>("slowdown_angle", 1.1);
+    config.velocity_track_gain = declare_parameter<double>("velocity_track_gain", 3.5);
+    config.max_accel = declare_parameter<double>("max_accel", 38.0);
     guidance_ = PngGuidance(config);
 
     self_model_ = declare_parameter<std::string>("interceptor_model", "rocket_fpv");
@@ -34,18 +34,30 @@ PngGuidanceNode::PngGuidanceNode() : Node("png_guidance_node")
     command_pub_ = create_publisher<px4_msgs::msg::VehicleCommand>("fmu/in/vehicle_command", 10);
     const auto qos = rclcpp::SensorDataQoS();
     position_sub_ = create_subscription<px4_msgs::msg::VehicleLocalPosition>(
-        "fmu/out/vehicle_local_position", qos,
-        [this](px4_msgs::msg::VehicleLocalPosition::ConstSharedPtr msg) { OnPosition(*msg); });
+                        "fmu/out/vehicle_local_position", qos,
+                        [this](px4_msgs::msg::VehicleLocalPosition::ConstSharedPtr msg)
+    {
+        OnPosition(*msg);
+    });
     status_sub_ = create_subscription<px4_msgs::msg::VehicleStatus>(
-        "fmu/out/vehicle_status_v1", qos,
-        [this](px4_msgs::msg::VehicleStatus::ConstSharedPtr msg) { OnStatus(*msg); });
+                      "fmu/out/vehicle_status_v1", qos,
+                      [this](px4_msgs::msg::VehicleStatus::ConstSharedPtr msg)
+    {
+        OnStatus(*msg);
+    });
     hit_sub_ = create_subscription<std_msgs::msg::Bool>(
-        "/intercept/hit", 10, [this](std_msgs::msg::Bool::ConstSharedPtr msg) { OnHit(*msg); });
+                   "/intercept/hit", 10, [this](std_msgs::msg::Bool::ConstSharedPtr msg)
+    {
+        OnHit(*msg);
+    });
     transport_.Subscribe("/world/" + world + "/dynamic_pose/info", &PngGuidanceNode::OnPose, this);
 
     node_start_ = std::chrono::steady_clock::now();
-    control_timer_ = create_wall_timer(std::chrono::milliseconds(20),
-                                       [this]() { ControlLoop(); });
+    control_timer_ = create_wall_timer(std::chrono::milliseconds(10),
+                                       [this]()
+    {
+        ControlLoop();
+    });
     RCLCPP_INFO(get_logger(), "Position-based 3D PNG started | N=%.2f speed=%.1f..%.1f m/s",
                 config.navigation_constant, config.min_speed, config.max_speed);
 }
@@ -83,6 +95,16 @@ void PngGuidanceNode::OnPose(const gz::msgs::Pose_V &msg)
     }
     {
         std::lock_guard<std::mutex> lock(pose_mutex_);
+        if (have_pose_ && stamp > prev_pose_stamp_s_ && stamp - prev_pose_stamp_s_ <= 0.5)
+        {
+            const Eigen::Vector3d inst_vel = (self - prev_self_position_ned_) / (stamp - prev_pose_stamp_s_);
+            gt_self_velocity_ned_ = have_gt_velocity_
+                                    ? (0.5 * inst_vel + 0.5 * gt_self_velocity_ned_)
+                                    : inst_vel;
+            have_gt_velocity_ = true;
+        }
+        prev_self_position_ned_ = self;
+        prev_pose_stamp_s_ = stamp;
         self_position_ned_ = self;
         target_position_ned_ = target;
         pose_stamp_s_ = stamp;
@@ -134,7 +156,7 @@ void PngGuidanceNode::ControlLoop()
 {
     if (state_ == GuidanceState::DONE)
     {
-        PublishMode(false);
+        PublishMode(false, true, false);
         if (Ready())
         {
             PublishTrajectory(Eigen::Vector3d::Zero(), 0.0);
@@ -145,7 +167,7 @@ void PngGuidanceNode::ControlLoop()
     if (state_ == GuidanceState::TAKE_OFF)
     {
         const double uptime = std::chrono::duration<double>(
-            std::chrono::steady_clock::now() - node_start_).count();
+                                  std::chrono::steady_clock::now() - node_start_).count();
         if (uptime < takeoff_delay_s_)
         {
             return;
@@ -179,25 +201,31 @@ void PngGuidanceNode::ControlLoop()
         return;
     }
 
-    PublishMode(false);
     if (!Ready())
     {
+        PublishMode(false, true, true);
         return;
     }
 
     Eigen::Vector3d self;
     Eigen::Vector3d target;
+    Eigen::Vector3d self_vel = self_velocity_ned_;
     double stamp;
     bool have_pose;
     {
         std::lock_guard<std::mutex> lock(pose_mutex_);
         self = self_position_ned_;
         target = target_position_ned_;
+        if (have_gt_velocity_)
+        {
+            self_vel = gt_self_velocity_ned_;
+        }
         stamp = pose_stamp_s_;
         have_pose = have_pose_;
     }
     if (!have_pose)
     {
+        PublishMode(false, true, false);
         PublishTrajectory(Eigen::Vector3d::Zero(), 0.0);
         return;
     }
@@ -210,35 +238,42 @@ void PngGuidanceNode::ControlLoop()
             guidance_.Reset();
             dt = 0.0;
         }
-        last_output_ = guidance_.Update(self, target, self_velocity_ned_, dt);
+        last_output_ = guidance_.Update(self, target, self_vel, dt);
         last_pose_stamp_s_ = stamp;
     }
     if (!last_output_.valid)
     {
+        PublishMode(false, true, false);
         PublishTrajectory(Eigen::Vector3d::Zero(), 0.0);
         return;
     }
 
-    Eigen::Vector3d command = last_output_.velocity_ned;
+    Eigen::Vector3d command_vel = last_output_.velocity_ned;
+    Eigen::Vector3d command_acc = last_output_.acceleration_ned;
+    command_acc.z() = std::min(command_acc.z(), 6.0);
     if (local_z_ > -min_agl_m_)
     {
-        command.z() = std::min(command.z(), -0.3);
+        command_vel.z() = std::min(command_vel.z(), -0.5);
+        command_acc.z() = std::min(command_acc.z(), -5.0);
     }
     const double desired_yaw = std::atan2(last_output_.los_ned.y(), last_output_.los_ned.x());
     const double yaw_error = std::remainder(desired_yaw - heading_, 2.0 * M_PI);
-    const double yaw_rate = std::clamp(2.0 * yaw_error, -1.0, 1.0);
-    PublishTrajectory(command, yaw_rate);
-    RCLCPP_INFO_THROTTLE(get_logger(), *get_clock(), 2000,
-                         "PNG range=%.2f m speed=%.2f m/s LOS rate=%.3f rad/s",
-                         last_output_.range_m, command.norm(), last_output_.los_rate_rad_s);
+    const double yaw_rate = std::clamp(3.0 * yaw_error, -2.5, 2.5);
+    PublishMode(false, true, true);
+    PublishMissileSetpoint(command_vel, command_acc, yaw_rate);
+    RCLCPP_INFO_THROTTLE(get_logger(), *get_clock(), 1000,
+                         "PNG range=%.2f m vel=%.2f m/s acc=%.2f m/s^2 LOS rate=%.3f rad/s",
+                         last_output_.range_m, self_vel.norm(),
+                         command_acc.norm(), last_output_.los_rate_rad_s);
 }
 
-void PngGuidanceNode::PublishMode(bool position)
+void PngGuidanceNode::PublishMode(bool position, bool velocity, bool acceleration)
 {
     px4_msgs::msg::OffboardControlMode msg{};
     msg.timestamp = status_.timestamp;
     msg.position = position;
-    msg.velocity = !position;
+    msg.velocity = velocity;
+    msg.acceleration = acceleration;
     mode_pub_->publish(msg);
 }
 
@@ -249,8 +284,31 @@ void PngGuidanceNode::PublishTrajectory(const Eigen::Vector3d &velocity_ned, dou
     msg.position.fill(unused);
     msg.velocity = {static_cast<float>(velocity_ned.x()),
                     static_cast<float>(velocity_ned.y()),
-                    static_cast<float>(velocity_ned.z())};
+                    static_cast<float>(velocity_ned.z())
+                   };
     msg.acceleration.fill(unused);
+    msg.jerk.fill(unused);
+    msg.yaw = unused;
+    msg.yawspeed = static_cast<float>(yaw_rate);
+    msg.timestamp = status_.timestamp;
+    trajectory_pub_->publish(msg);
+}
+
+void PngGuidanceNode::PublishMissileSetpoint(const Eigen::Vector3d &velocity_ned,
+        const Eigen::Vector3d &acceleration_ned,
+        double yaw_rate)
+{
+    const float unused = std::numeric_limits<float>::quiet_NaN();
+    px4_msgs::msg::TrajectorySetpoint msg{};
+    msg.position.fill(unused);
+    msg.velocity = {static_cast<float>(velocity_ned.x()),
+                    static_cast<float>(velocity_ned.y()),
+                    static_cast<float>(velocity_ned.z())
+                   };
+    msg.acceleration = {static_cast<float>(acceleration_ned.x()),
+                        static_cast<float>(acceleration_ned.y()),
+                        static_cast<float>(acceleration_ned.z())
+                       };
     msg.jerk.fill(unused);
     msg.yaw = unused;
     msg.yawspeed = static_cast<float>(yaw_rate);
@@ -261,7 +319,7 @@ void PngGuidanceNode::PublishTrajectory(const Eigen::Vector3d &velocity_ned, dou
 void PngGuidanceNode::PublishPosition(double x, double y, double z)
 {
     const float unused = std::numeric_limits<float>::quiet_NaN();
-    PublishMode(true);
+    PublishMode(true, false, false);
     px4_msgs::msg::TrajectorySetpoint msg{};
     msg.position = {static_cast<float>(x), static_cast<float>(y), static_cast<float>(z)};
     msg.velocity.fill(unused);

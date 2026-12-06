@@ -16,7 +16,9 @@ TEST(PngGuidance, StationaryTargetProducesClosingVelocity)
     EXPECT_NEAR(first.range_m, std::sqrt(500.0), 1e-9);
     EXPECT_GT(first.velocity_ned.x(), 0.0);
     EXPECT_LT(first.velocity_ned.z(), 0.0);
-    EXPECT_NEAR(first.velocity_ned.norm(), 6.0, 1e-9);
+    EXPECT_NEAR(first.velocity_ned.norm(), 32.0, 1e-9);
+    EXPECT_GT(first.acceleration_ned.x(), 0.0);
+    EXPECT_LT(first.acceleration_ned.z(), 0.0);
 
     const auto second = guidance.Update(Eigen::Vector3d::Zero(),
                                         Eigen::Vector3d(20, 0, -10),
@@ -38,6 +40,7 @@ TEST(PngGuidance, CrossingTargetProducesLeadInCorrectDirection)
     EXPECT_GT(output.los_rate_rad_s, 0.0);
     EXPECT_GT(output.velocity_ned.y(), 0.0);
     EXPECT_GT(output.velocity_ned.x(), 0.0);
+    EXPECT_GT(output.acceleration_ned.y(), 0.0);
 }
 
 TEST(PngGuidance, ElevationAndSpeedAreLimited)
@@ -47,7 +50,7 @@ TEST(PngGuidance, ElevationAndSpeedAreLimited)
                                         Eigen::Vector3d(0, 0, -100),
                                         Eigen::Vector3d(20, 0, 0), 0.0);
     ASSERT_TRUE(output.valid);
-    EXPECT_LE(output.velocity_ned.norm(), 12.0 + 1e-9);
+    EXPECT_LE(output.velocity_ned.norm(), 32.0 + 1e-9);
     EXPECT_NEAR(output.velocity_ned.z() / output.velocity_ned.norm(),
                 -std::sin(M_PI / 4.0), 1e-9);
 }
@@ -67,14 +70,15 @@ TEST(PngGuidance, LongGapReinitializesToCurrentLos)
     EXPECT_GT(output.velocity_ned.y(), 0.0);
 }
 
-TEST(PngGuidance, TerminalRangeLimitsOverspeed)
+TEST(PngGuidance, TerminalRangeMaintainsMissileRammingSpeed)
 {
     PngGuidance guidance;
     const auto output = guidance.Update(Eigen::Vector3d::Zero(),
                                         Eigen::Vector3d(1, 0, 0),
-                                        Eigen::Vector3d(10, 0, 0), 0.0);
+                                        Eigen::Vector3d(25, 0, 0), 0.0);
     ASSERT_TRUE(output.valid);
-    EXPECT_NEAR(output.velocity_ned.norm(), 1.8, 1e-9);
+    EXPECT_GE(output.velocity_ned.norm(), 30.0);
+    EXPECT_GT(output.acceleration_ned.x(), 0.0);
 }
 
 TEST(PngGuidance, CoincidentVehiclesProduceNoCommand)
@@ -98,7 +102,7 @@ TEST(PngGuidanceMath, AngularRateAndRotationFollowRightHandRule)
     EXPECT_NEAR(rate.z(), angle / 0.05, 1e-9);
 
     const auto limited = PngGuidance::RotateDirection(north, Eigen::Vector3d(0, 0, 100),
-                                                       0.05, 2.0);
+                         0.05, 2.0);
     EXPECT_NEAR(limited.y(), std::sin(0.1), 1e-9);
     EXPECT_NEAR(limited.norm(), 1.0, 1e-12);
 }

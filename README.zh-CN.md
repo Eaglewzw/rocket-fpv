@@ -1,32 +1,60 @@
-<h1 align="center">火箭穿越机</h1>
+<h1 align="center">火箭穿越机（Rocket FPV）</h1>
 
 <p align="center"><a href="README.md">English</a> · <strong>简体中文</strong></p>
 
-本仓库提供火箭穿越机的仿真实验资产，包括 SolidWorks 装配与工程图、Gazebo 模型和 Unity 资产。机体是一架火箭外形的 5 英寸 FPV 四旋翼。
+<p align="center">
+  <a href="https://px4.io/"><img src="https://img.shields.io/badge/PX4-v1.16_SITL-blue.svg" alt="PX4"></a>
+  <a href="https://docs.ros.org/en/humble/"><img src="https://img.shields.io/badge/ROS2-Humble-green.svg" alt="ROS 2"></a>
+  <a href="https://gazebosim.org/"><img src="https://img.shields.io/badge/Gazebo-Harmonic-orange.svg" alt="Gazebo"></a>
+  <a href="https://onnxruntime.ai/"><img src="https://img.shields.io/badge/ONNX_Runtime-CUDA-76B900.svg" alt="ONNX Runtime"></a>
+</p>
+
+火箭外形 5 英寸 FPV 四旋翼仿真实验平台，包含 SolidWorks 装配模型、Unity 飞行资产、Gazebo 气动模型与 ROS 2 + PX4 自主拦截仿真。
 
 > **仅供仿真实验，不建议上实机。** 推力和阻力参数尚未经实物台架标定，不推荐依据这些图纸或参数制造、装机或试飞。
 
 <p align="center">
-  <a href="CAD/rocket-fpv.jpg"><img src="CAD/rocket-fpv.jpg" alt="火箭穿越机 SolidWorks 总装的棚拍渲染：机身近水平置于展台，镜头透过机头保护窗朝向正前方" width="80%"></a>
+  <a href="CAD/rocket-fpv.jpg"><img src="CAD/rocket-fpv.jpg" alt="火箭穿越机 SolidWorks 总装棚拍渲染" width="39.5%"></a>
+  <a href="Unity/Media/stage-2-flight.mp4?raw=true"><img src="Unity/Media/stage-2-preview.gif" alt="Unity 第三人称实录，依次展示机身前倾、侧风漂移、右桨触地停转及复位" width="58.5%"></a>
 </p>
 
-## ROS 2 拦截仿真
+---
 
-在仓库根目录运行：
+## 视觉拦截演示
+
+<p align="center">
+  <a href="Gazebo/Media/vision-intercept.mp4?raw=true"><img src="Gazebo/Media/vision-intercept-preview.gif" alt="第三人称拦截主视角与左上角第一人称 FPV 视角" width="80%"></a>
+  <br>
+  <i>第三人称追击视角 + 左上角第一人称 FPV 视角，点击预览图查看完整 MP4。</i>
+</p>
+
+## 功能模块
+
+| 模块 | 说明 | 功能包 |
+| :--- | :--- | :--- |
+| **目标检测** | 实时视觉目标检测 | `fpv_vision_detect` |
+| **视觉制导** | 基于视觉的三维拦截制导 | `fpv_vision_png` |
+| **位置制导** | 基于目标位置的三维拦截制导 | `fpv_png_guidance` |
+| **相机桥接** | Gazebo 相机与云台 ROS 2 桥接 | `fpv_camera_control` |
+| **靶机仿真** | 动态目标机运动仿真 | `fpv_target_sim` |
+| **键盘控制** | Gazebo 手动飞行控制 | `fpv_keyboard_control` |
+
+## 快速运行
+
+需预先安装 ROS 2 Humble、Gazebo Harmonic、PX4 SITL（`~/PX4-Autopilot`）、`px4_msgs`（`~/ros2_ws`）、`MicroXRCEAgent` 和 ONNX Runtime。
 
 ```bash
+# 编译
 source /opt/ros/humble/setup.bash
 source ~/ros2_ws/install/setup.bash
-source ros2_ws/install/setup.bash
+cd ros2_ws && colcon build --symlink-install && cd ..
+
+# 运行视觉拦截仿真
+source ros2_ws/install/local_setup.bash
 python3 Gazebo/px4/run_intercept.py
 ```
 
-加 `--guidance ground-truth` 测试位置输入的独立 PNG；加 `--headless` 可无窗口运行。
+加 `--guidance ground-truth` 切换为位置制导，加 `--headless` 可无窗口运行。
 
-## Unity 飞行实录
+---
 
-<p align="center">
-  <a href="Unity/Media/stage-2-flight.mp4?raw=true"><img src="Unity/Media/stage-2-preview.gif" alt="Unity 第三人称实录，依次展示机身前倾、侧风漂移、右桨触地停转及复位" width="80%"></a>
-</p>
-
-前倾 60° 爬升时，水平速度达到 30.32 m/s。单独的悬停测试中，10 m/s 侧风在 1.5 秒内将机体向右推移了 3.84 m。最后一段慢放可以看到右桨触地停转，复位后重新转动。
