@@ -57,5 +57,3 @@ python3 Gazebo/px4/run_intercept.py
 Add `--guidance ground-truth` for position-based guidance, or `--headless` to run without the Gazebo window.
 
 ---
-
-The aircraft pitches forward to 60° and reaches 30.32 m/s horizontally while climbing. In a separate hover test, a 10 m/s crosswind carries it 3.84 m sideways in 1.5 s. Click the right preview above for the full Unity flight video.
