@@ -185,7 +185,7 @@ void VisionDetectNode::image_callback(const sensor_msgs::msg::Image::SharedPtr m
 
     FrameSlot slot;
     slot.frame = cv_ptr->image;
-    slot.stamp = this->now() - rclcpp::Duration(0, 8000000);
+    slot.stamp = this->now() - rclcpp::Duration(0, 4000000);
     if (!enable_tracking_ && yolo_detector_)
     {
         // prepare() 不触碰 ORT 会话，线程安全
@@ -377,9 +377,9 @@ void VisionDetectNode::process_frame(cv::Mat frame, const PreparedInput &prepare
     // ===========================
     // 5.5 滚动帧率 + 调试话题发布
     // ===========================
-    // 滚窗（最近 30 个处理帧）计算处理帧率
+    // 滚窗（最近 90 个处理帧，约 1s）计算处理帧率
     process_stamps_.push_back(t);
-    if (process_stamps_.size() > 30)
+    if (process_stamps_.size() > 90)
     {
         process_stamps_.erase(process_stamps_.begin());
     }
@@ -418,7 +418,7 @@ void VisionDetectNode::process_frame(cv::Mat frame, const PreparedInput &prepare
     // 6. 标注输出：绘制框/状态/帧率并发布标注图像话题（rqt 可视用，隔帧节流）；
     //    show_window=true 时另弹调试窗口
     // ===========================
-    if (++display_counter_ % 2 == 1)
+    if (++display_counter_ % 3 == 1)
     {
         if (target_found)
         {

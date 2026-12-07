@@ -11,7 +11,7 @@ using fpv_msgs::msg::DataMsg;
 using fpv_msgs::msg::RectMsg;
 namespace
 {
-constexpr uint64_t k_png_interval_us = 10000;  // PNG 数学更新节拍 100Hz（仅在新相机帧到达时触发）
+constexpr uint64_t k_png_interval_us = 5000;  // PNG 更新门限 200Hz（兼容 90Hz 相机帧与 100Hz 位置回调异步节拍）
 constexpr float unused = std::numeric_limits<float>::quiet_NaN();
 
 // 机体→NED 旋转矩阵（ZYX 欧拉角，与参考工程 los_control 保持一致）
@@ -131,7 +131,7 @@ VisionPng::VisionPng(const rclcpp::NodeOptions &options) : Node("vision_png_node
 {
     // 参数声明与读取（默认值适配 640x480 相机）
     n_png_ = declare_parameter<double>("N_png", 4.2);
-    los_filter_alpha_ = declare_parameter<double>("los_filter_alpha", 0.45);
+    los_filter_alpha_ = declare_parameter<double>("los_filter_alpha", 0.25);
     max_los_rate_ = declare_parameter<double>("max_los_rate", 4.0);
     max_direction_rate_ = declare_parameter<double>("max_direction_rate", 6.0);
     speed_cmd_ = declare_parameter<double>("speed_cmd", 32.0);
@@ -367,7 +367,7 @@ void VisionPng::vehicle_attitude_callback(const VehicleAttitude &msg)
     if (now_ns > 0)
     {
         attitude_history_.push_back({static_cast<uint64_t>(now_ns), roll_, pitch_, yaw_});
-        while (attitude_history_.size() > 60)
+        while (attitude_history_.size() > 120)
         {
             attitude_history_.pop_front();
         }

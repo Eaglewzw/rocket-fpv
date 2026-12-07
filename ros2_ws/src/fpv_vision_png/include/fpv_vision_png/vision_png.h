@@ -105,7 +105,7 @@ private:
 
     // ---- 参数 ----
     double n_png_{4.2};             // 三维比例导引系数
-    double los_filter_alpha_{0.45}; // LOS 角速度低通系数
+    double los_filter_alpha_{0.25}; // LOS 角速度低通系数（适配 90Hz 视觉采样）
     double max_los_rate_{4.0};      // 参与滤波的 LOS 角速度上限 rad/s
     double max_direction_rate_{6.0};// 期望速度方向变化率上限 rad/s
     double speed_cmd_{32.0};        // 对准时期望拦截速度上限 m/s

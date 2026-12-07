@@ -25,7 +25,7 @@ CameraControlNode::CameraControlNode() : Node("camera_control_node", "/fpv_camer
     transport_.Subscribe("/rocket_fpv/fpv", &CameraControlNode::image_callback, this);
     transport_.Subscribe("/rocket_fpv/camera_info", &CameraControlNode::camera_info_callback, this);
     gz::transport::SubscribeOptions options;
-    options.SetMsgsPerSec(30);
+    options.SetMsgsPerSec(90);
     transport_.Subscribe("/rocket_fpv/camera/joint_state", &CameraControlNode::joint_state_callback, this, options);
 }
 
