@@ -23,9 +23,9 @@
 ## 视觉拦截演示
 
 <p align="center">
-  <a href="Gazebo/Media/vision-intercept.mp4?raw=true"><img src="Gazebo/Media/vision-intercept-preview.gif" alt="第三人称拦截主视角与左上角第一人称 FPV 视角" width="80%"></a>
+  <a href="Gazebo/Media/vision-intercept.mp4?raw=true"><img src="Gazebo/Media/vision-intercept-preview.gif" alt="三视角同步拦截演示：机载 FPV 视觉检测、Gazebo 3D 第三人称视角、2D 俯视轨迹与相对距离曲线" width="80%"></a>
   <br>
-  <i>第三人称追击视角 + 左上角第一人称 FPV 视角，点击预览图查看完整 MP4。</i>
+  <i>三视角同步演示：机载 FPV（90 Hz YOLOv5）、Gazebo 3D 第三人称视角、2D 轨迹与相对距离收敛曲线，点击预览图查看完整 MP4。</i>
 </p>
 
 ## 功能模块

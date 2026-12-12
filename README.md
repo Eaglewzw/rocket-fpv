@@ -23,9 +23,9 @@ Simulation platform for **Rocket FPV**, a rocket-shaped 5-inch quadcopter. Inclu
 ## Vision Interception Demo
 
 <p align="center">
-  <a href="Gazebo/Media/vision-intercept.mp4?raw=true"><img src="Gazebo/Media/vision-intercept-preview.gif" alt="Third-person interception view with top-left first-person FPV camera" width="80%"></a>
+  <a href="Gazebo/Media/vision-intercept.mp4?raw=true"><img src="Gazebo/Media/vision-intercept-preview.gif" alt="Synchronized 3-view interception demo: FPV YOLO detection, Gazebo 3D third-person view, 2D trajectory, and relative distance" width="80%"></a>
   <br>
-  <i>Third-person pursuit with top-left onboard FPV view. Click preview for the full MP4.</i>
+  <i>Synchronized 3-view demo: Interceptor FPV (90 Hz YOLOv5), Gazebo 3D view, 2D top-view trajectory, and relative distance. Click preview for the full MP4.</i>
 </p>
 
 ## Modules
